@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.741'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.743'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -2044,6 +2044,44 @@ const App = (() => {
   }
   setInterval(_ytQualityTick, 1500);
 
+  /* ── Modal propio para pedir un texto (v3.5.742) ───────────────────────────
+     Reemplaza window.prompt() del navegador: mismo look de los modales de Savart.
+     Devuelve Promise<string|null> (null = cancelado). Enter acepta, Esc cancela. */
+  function _askText({ title, value = '', placeholder = '', okLabel } = {}) {
+    return new Promise(resolve => {
+      const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const modal = document.createElement('div');
+      modal.className = 'ds-modal ask-text-modal'; modal.style.display = 'flex';
+      modal.innerHTML =
+        '<div class="ds-modal-backdrop"></div>' +
+        '<div class="ds-modal-card ds-modal-card--sm">' +
+          `<div class="ds-modal-header"><span class="ds-modal-title">${esc(title)}</span></div>` +
+          '<div class="ds-modal-body ask-text-body">' +
+            `<input type="text" class="ds-artist-url-modal-input ask-text-input" maxlength="60" autocomplete="off" value="${esc(value)}" placeholder="${esc(placeholder)}">` +
+          '</div>' +
+          '<div class="ds-modal-footer">' +
+            `<button type="button" class="btn-sort-toggle" data-act="no">${esc(UI.t('cancel_btn'))}</button>` +
+            `<button type="button" class="btn-primary" data-act="yes">${esc(okLabel || UI.t('save_btn'))}</button>` +
+          '</div>' +
+        '</div>';
+      const input = modal.querySelector('input');
+      const done = v => { document.removeEventListener('keydown', onKey, true); modal.remove(); resolve(v); };
+      const ok = () => done(input.value);
+      const onKey = e => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+        else if (e.key === 'Enter' && document.activeElement === input) { e.preventDefault(); ok(); }
+      };
+      document.addEventListener('keydown', onKey, true);
+      modal.addEventListener('click', e => {
+        if (e.target.classList.contains('ds-modal-backdrop')) return done(null);
+        const act = e.target.closest('button')?.dataset.act;
+        if (act === 'no') done(null); else if (act === 'yes') ok();
+      });
+      document.body.appendChild(modal);
+      setTimeout(() => { input.focus(); input.select(); }, 30);
+    });
+  }
+
   /* ── Descargar copia al dispositivo (canciones de Drive, no Soundrop) ─────
      Reusa el blob ya cacheado en IDB (mismo cache que usa el player para
      reproducir sin re-bajar el archivo) y, si no esta, lo descarga de Drive.
@@ -2734,7 +2772,7 @@ const App = (() => {
     const cache = _hitsCacheLoad();
     const now = Date.now();
 
-    const playing = (typeof Player.isPlaying === 'function') && Player.isPlaying();
+    const playing = _aiKeepCurrent();
     // Si ya suena algo → se AGREGA al final sin interrumpir. Si no suena nada → la primera
     // que se resuelva arranca la reproducción y el resto se agrega detrás.
     let started = playing;
@@ -2978,7 +3016,7 @@ const App = (() => {
       return;
     }
 
-    const playing = (typeof Player.isPlaying === 'function') && Player.isPlaying();
+    const playing = _aiKeepCurrent();
     let toAdd = queueList;
     if (playing) {
       // Suena algo → se agregan al final sin interrumpir y sin repetir lo que ya está en el queue
@@ -3005,6 +3043,16 @@ const App = (() => {
    * Emisoras de radio por voz/texto (v3.5.696). Catálogo = RadioStations.STATIONS (local, sin cuota).
    * Coincidencia tolerante (acentos, typos), números exactos ("103", "88.2"), favoritas primero.
    */
+  // v3.5.743 — "agrega / llena la cola / sin detener lo que suena": el pedido se SUMA al final
+  // del queue y la canción actual sigue (antes, "canciones de X" reemplazaba el queue y saltaba).
+  const _AI_APPEND_RE = /\b(?:agreg\w*|a[nñ]ad\w*|sum[aá](?:r|le|las|los)?|llen[aeá]\w*|encol\w*|met[eé](?:le|las|los)?|add|append)\b|\bqueue\s+up\b|a\s+la\s+cola|al\s+(?:queue|final)|en\s+(?:la\s+cola|el\s+queue)|sin\s+(?:detener|parar|interrumpir|cortar|quitar)|no\s+(?:detengas|pares|interrumpas|cortes|quites)|without\s+(?:stopping|interrupting)|don'?t\s+stop/i;
+  let _aiWantAppend = false;
+  /** ¿Hay que respetar lo que suena (agregar al final) en vez de reemplazar el queue? */
+  function _aiKeepCurrent() {
+    if ((typeof Player.isPlaying === 'function') && Player.isPlaying()) return true;
+    return _aiWantAppend && !!Player.getCurrentTrack?.();
+  }
+
   const _AI_RADIO_RE = /\b(sintoniz\w*|emisoras?|estaci[oó]n(?:es)? de radio|dial|tune\s+(?:in|to)|radio\s+stations?)\b/i;
   const _STATION_FILL = /\b(pon|pone|ponme|poner|ponla|ponlo|sintoniza|sintonizar|sintonizame|sintonízame|quiero|quisiera|escuchar|escucha|oir|oír|la|el|las|los|una|un|emisora|emisoras|estacion|estación|estaciones|de|del|radio|fm|am|en|por|favor|dial|frecuencia|me|que|suene|al|a|mi|tune|play|put|listen|to|the|station|stations|please|can|you|i|want|on|in)\b/gi;
   function _stationCore(str) {
@@ -3391,6 +3439,7 @@ const App = (() => {
 
   async function _handleAiQuery(query, opts = {}) {
     if (!query?.trim()) return;
+    _aiWantAppend = _AI_APPEND_RE.test(query);
     const statusEl = document.getElementById('ai-search-status');
     const inputEl  = document.getElementById('ai-search-input');
     const workerUrl = CONFIG.API_PROXY_URL || CONFIG.AUTH_WORKER_URL;
@@ -3654,6 +3703,19 @@ const App = (() => {
       // canción fijada (si hay) siempre queda dentro del recorte, va primera.
       const n = Number(limit);
       if (Number.isInteger(n) && n > 0 && n < songs.length) songs = songs.slice(0, n);
+
+      // v3.5.743 — "agrégalas / llena la cola / sin detener": se suman al final y lo que suena sigue
+      if (_aiWantAppend && _aiKeepCurrent()) {
+        const inQueue = new Set((Player.getQueue().queue || []).flatMap(it => [it.id, it.videoId]).filter(Boolean));
+        const toAdd = songs.filter(it => !inQueue.has(it.id) && !(it.videoId && inQueue.has(it.videoId)));
+        const dupN = songs.length - toAdd.length;
+        if (toAdd.length) Player.appendToQueue(toAdd);
+        if (inputEl) inputEl.value = '';
+        setStatus(`✦ ${explanation} · ${toAdd.length} ${_aiL('agregadas al queue', 'added to the queue')}${dupN ? _aiL(` (${dupN} ya estaban)`, ` (${dupN} already in queue)`) : ''}${_verifyDropped ? _aiL(` (descarté ${_verifyDropped} de otros artistas)`, ` (skipped ${_verifyDropped} by other artists)`) : ''}`, toAdd.length ? 'found' : 'empty');
+        _aiBotForce(toAdd.length ? 'happy' : 'sad', 2600);
+        setTimeout(() => document.getElementById('ai-search-panel')?.classList.remove('open'), 2600);
+        return;
+      }
 
       // Play
       Player.setQueue(songs, 0);
@@ -20393,9 +20455,10 @@ const App = (() => {
     });
 
     // EQ save custom preset
-    document.getElementById('btn-eq-save')?.addEventListener('click', () => {
-      const name = prompt(UI.t('prompt_eq_preset_name'), _suggestedPresetName());
-      if (name) _saveCustomPreset(name.trim() || UI.t('prompt_eq_preset_default'));
+    document.getElementById('btn-eq-save')?.addEventListener('click', async () => {
+      // v3.5.742: modal propio de Savart en vez del prompt() del navegador
+      const name = await _askText({ title: UI.t('eq_save_preset_title'), value: _suggestedPresetName(), placeholder: UI.t('prompt_eq_preset_default') });
+      if (name !== null) _saveCustomPreset(name.trim() || UI.t('prompt_eq_preset_default'));
     });
 
     // My Presets drawer toggle

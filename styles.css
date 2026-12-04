@@ -9366,3 +9366,7 @@ body.sd-track-active #btn-pexp-eq-open { opacity: 0.35; }
 .zip-limit-list li { display: flex; justify-content: space-between; gap: 12px; }
 .zip-limit-list li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zip-limit-list li b { font-weight: 600; flex-shrink: 0; color: var(--text-primary); }
+
+/* v3.5.742 — Modal propio para pedir un texto (guardar preset de EQ) */
+.ask-text-body { padding: 6px 18px 12px; }
+.ask-text-input { width: 100%; box-sizing: border-box; }
