@@ -189,6 +189,9 @@
     if (now - _lastDrawTime < FRAME_INTERVAL) return;
     _lastDrawTime = now;
 
+    // v3.5.744: con el tema Aura los puntos están ocultos (fondo de foto) — no dibujar
+    if (document.documentElement.dataset.skin === 'aura') return;
+
     if (then === null) then = now;
     t += (now - then) / 1000;
     then = now;

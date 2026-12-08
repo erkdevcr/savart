@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.743'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.744'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -223,6 +223,7 @@ const App = (() => {
     // Theme picker (v3.5.552) — el tema ya fue aplicado por el inline script
     // de index.html antes del primer paint; aquí solo se inicializa el picker.
     _initThemePicker();
+    _initSkinPicker();   // v3.5.744: Classic / Aura + fondo
 
     // AI Search floating button (v3.5.619)
     _initAiSearch();
@@ -1197,6 +1198,137 @@ const App = (() => {
     const nm = document.getElementById('theme-picker-name');
     if (sw) sw.style.background = t.accent;
     if (nm) nm.textContent = UI.t(t.nameKey) || t.id;
+  }
+
+  /* ── Tema Aura (v3.5.744) ──────────────────────────────────
+     Dos temas: Classic (el de siempre, con color de acento) y Aura (vidrio sobre
+     una foto de fondo de la carpeta backgrounds/; el acento sale de la foto).
+     data-skin="aura" en <html>; las variables --au-* van inline en <html> y se
+     guardan en localStorage (savart_aura_vars) para que el script de index.html
+     las aplique antes del primer paint. Paleta precalculada por fondo. */
+  const _AURA_BGS = [
+    { id: 'fern', es: 'Helecho', en: 'Fern', pos: 'center 40%', acc: '204,240,97', tint: '52,63,39', deep: '28,34,22', ov: 0.12 },
+    { id: 'desert', es: 'Desierto', en: 'Desert', pos: 'center 78%', acc: '222,159,115', tint: '61,48,41', deep: '33,27,23', ov: 0.26 },
+    { id: 'dusk', es: 'Crepúsculo', en: 'Dusk', pos: 'center', acc: '112,101,236', tint: '58,38,64', deep: '32,22,34', ov: 0.12 },
+    { id: 'ocean', es: 'Océano', en: 'Ocean', pos: 'center 40%', acc: '90,181,246', tint: '38,47,64', deep: '22,26,34', ov: 0.23 },
+    { id: 'rays', es: 'Rayos de sol', en: 'Sun rays', pos: 'center 30%', acc: '115,159,222', tint: '43,50,59', deep: '24,28,32', ov: 0.25 },
+    { id: 'clouds', es: 'Nubes', en: 'Clouds', pos: 'center 45%', acc: '115,177,222', tint: '46,52,56', deep: '25,29,31', ov: 0.35 },
+    { id: 'pink', es: 'Cielo rosa', en: 'Pink sky', pos: 'center 80%', acc: '246,90,103', tint: '77,25,33', deep: '41,15,19', ov: 0.5 },
+    { id: 'pradera', es: 'Pradera', en: 'Meadow', pos: 'center 70%', acc: '90,155,246', tint: '40,61,62', deep: '23,33,33', ov: 0.34 },
+    { id: 'nubes', es: 'Cielo azul', en: 'Blue sky', pos: 'center', acc: '90,155,246', tint: '25,48,77', deep: '15,26,41', ov: 0.44 },
+    { id: 'atardecer', es: 'Atardecer', en: 'Sunset', pos: 'center 70%', acc: '246,155,90', tint: '61,41,47', deep: '33,23,26', ov: 0.23 },
+    { id: 'estelas', es: 'Estelas', en: 'Streaks', pos: 'center', acc: '90,155,246', tint: '25,48,77', deep: '15,27,41', ov: 0.15 },
+    { id: 'burbujas', es: 'Burbujas', en: 'Bubbles', pos: 'center', acc: '90,207,246', tint: '25,68,77', deep: '15,36,41', ov: 0.26 },
+    { id: 'aurora', es: 'Aurora', en: 'Aurora', pos: 'center 40%', acc: '90,181,246', tint: '25,55,77', deep: '15,30,41', ov: 0.12 },
+    { id: 'seaclouds', es: 'Mar de nubes', en: 'Sea of clouds', pos: 'center 62%', acc: '91,181,246', tint: '35,55,67', deep: '20,30,36', ov: 0.36 },
+    { id: 'dawn', es: 'Amanecer', en: 'Dawn', pos: 'center 65%', acc: '230,117,106', tint: '55,47,49', deep: '30,26,27', ov: 0.3 },
+    { id: 'mount', es: 'Montaña', en: 'Mountain', pos: 'center', acc: '115,159,222', tint: '42,51,60', deep: '24,28,32', ov: 0.44 },
+    { id: 'milky', es: 'Vía láctea', en: 'Milky Way', pos: 'center 30%', acc: '115,141,222', tint: '39,44,63', deep: '22,25,34', ov: 0.12 },
+    { id: 'peaks', es: 'Cumbres de noche', en: 'Night peaks', pos: 'center 70%', acc: '115,141,222', tint: '50,50,52', deep: '28,28,28', ov: 0.15 },
+    { id: 'water', es: 'Luces en el agua', en: 'Lights on water', pos: 'center 55%', acc: '103,157,234', tint: '37,48,65', deep: '21,26,35', ov: 0.28 },
+    { id: 'bokeh', es: 'Luces de colores', en: 'Colored lights', pos: 'center', acc: '90,129,246', tint: '36,42,66', deep: '21,24,35', ov: 0.12 },
+    { id: 'net', es: 'Red de luz', en: 'Light web', pos: 'center', acc: '115,141,222', tint: '34,45,68', deep: '20,25,36', ov: 0.12 },
+  ];
+  function _getSkin() {
+    try { return localStorage.getItem('savart_skin') === 'aura' ? 'aura' : 'classic'; } catch (_) { return 'classic'; }
+  }
+  function _getAuraBg() {
+    let id = 'fern';
+    try { id = localStorage.getItem('savart_aura_bg') || 'fern'; } catch (_) {}
+    return _AURA_BGS.find(b => b.id === id) || _AURA_BGS[0];
+  }
+  const _AURA_PROPS = ['--au-img', '--au-pos', '--au-acc', '--au-tint', '--au-deep', '--au-ov', '--au-on', '--accent', '--accent-soft'];
+  // Texto sobre el acento: oscuro si el acento es claro (lima, arena…), blanco si es oscuro
+  function _auraOn(acc) {
+    const [r, g, b] = acc.split(',').map(Number);
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.5 ? '#10140c' : '#ffffff';
+  }
+  function _auraVars(b) {
+    return {
+      '--au-img': `url("backgrounds/${b.id}.webp")`, '--au-pos': b.pos,
+      '--au-acc': b.acc, '--au-tint': b.tint, '--au-deep': b.deep, '--au-ov': String(b.ov),
+      '--accent': `rgb(${b.acc})`, '--accent-soft': `rgba(${b.acc},0.22)`,
+      '--au-on': _auraOn(b.acc),
+    };
+  }
+  function _applySkin(skin, bgId) {
+    const r = document.documentElement;
+    const aura = skin === 'aura';
+    if (aura) {
+      if (bgId) { try { localStorage.setItem('savart_aura_bg', bgId); } catch (_) {} }
+      const vars = _auraVars(_getAuraBg());
+      Object.entries(vars).forEach(([k, v]) => r.style.setProperty(k, v));
+      r.dataset.skin = 'aura';
+      try { localStorage.setItem('savart_aura_vars', JSON.stringify(vars)); } catch (_) {}
+    } else {
+      delete r.dataset.skin;
+      _AURA_PROPS.forEach(p => r.style.removeProperty(p));
+    }
+    try { localStorage.setItem('savart_skin', aura ? 'aura' : 'classic'); } catch (_) {}
+    _updateSkinUI();
+    document.dispatchEvent(new CustomEvent('savart:theme-changed'));
+  }
+  function _updateSkinUI() {
+    const aura = _getSkin() === 'aura';
+    document.querySelectorAll('.skin-btn').forEach(b => b.classList.toggle('active', b.dataset.skin === (aura ? 'aura' : 'classic')));
+    const rowAcc = document.getElementById('row-accent');
+    const rowBg  = document.getElementById('row-aura-bg');
+    if (rowAcc) rowAcc.style.display = aura ? 'none' : '';
+    if (rowBg)  rowBg.style.display  = aura ? '' : 'none';
+    const b  = _getAuraBg();
+    const th = document.getElementById('aura-bg-thumb');
+    const nm = document.getElementById('aura-bg-name');
+    if (th) { th.style.backgroundImage = `url("backgrounds/${b.id}-thumb.webp")`; th.style.backgroundPosition = b.pos; }
+    if (nm) nm.textContent = UI.getLanguage?.() === 'en' ? b.en : b.es;
+  }
+  function _initSkinPicker() {
+    document.querySelectorAll('.skin-btn').forEach(btn =>
+      btn.addEventListener('click', (e) => { e.stopPropagation(); _applySkin(btn.dataset.skin); }));
+    const btn  = document.getElementById('aura-bg-btn');
+    const list = document.getElementById('aura-bg-list');
+    if (btn && list) {
+      const rebuild = () => {
+        const cur = _getAuraBg().id;
+        const en  = UI.getLanguage?.() === 'en';
+        list.innerHTML = '';
+        _AURA_BGS.forEach(b => {
+          const it = document.createElement('button');
+          it.type = 'button';
+          it.className = 'aura-bg-item' + (b.id === cur ? ' active' : '');
+          it.innerHTML = `<span class="aura-bg-img" style="background-image:url('backgrounds/${b.id}-thumb.webp');background-position:${b.pos}"></span><span class="aura-bg-lbl"></span>`;
+          it.querySelector('.aura-bg-lbl').textContent = en ? b.en : b.es;
+          it.addEventListener('click', (ev) => { ev.stopPropagation(); _applySkin('aura', b.id); list.style.display = 'none'; });
+          list.appendChild(it);
+        });
+      };
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (list.style.display !== 'none') { list.style.display = 'none'; return; }
+        rebuild();
+        list.style.visibility = 'hidden';
+        list.style.display = '';
+        const r  = btn.getBoundingClientRect();
+        const lw = list.offsetWidth  || 300;
+        const lh = list.offsetHeight || 300;
+        let x = Math.min(r.right - lw, window.innerWidth - lw - 8);
+        x = Math.max(8, x);
+        let y = r.bottom + 4;
+        if (y + lh > window.innerHeight - 8) y = Math.max(8, r.top - lh - 4);
+        list.style.left = `${x}px`;
+        list.style.top  = `${y}px`;
+        list.style.visibility = '';
+      });
+      list.addEventListener('click', (e) => e.stopPropagation());
+      document.addEventListener('click', () => { list.style.display = 'none'; });
+      list.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+      list.addEventListener('touchmove', (e) => e.stopPropagation(), { passive: true });
+      document.addEventListener('wheel',     () => { list.style.display = 'none'; }, { passive: true });
+      document.addEventListener('touchmove', () => { list.style.display = 'none'; }, { passive: true });
+    }
+    document.querySelectorAll('.lang-btn').forEach(b =>
+      b.addEventListener('click', () => setTimeout(_updateSkinUI, 60)));
+    // Re-aplicar (por si la paleta de un fondo cambió entre versiones)
+    if (_getSkin() === 'aura') _applySkin('aura'); else _updateSkinUI();
   }
 
   /* ── AI Search ─────────────────────────────────────────── */
