@@ -9466,7 +9466,7 @@ html[data-skin="aura"] {
   --text-primary:   #FFFFFF;
   --text-secondary: rgba(255,255,255,0.80);
   --text-muted:     rgba(255,255,255,0.62);
-  --text-disabled:  rgba(255,255,255,0.36);
+  --text-disabled:  rgba(255,255,255,0.5);
   --folder-color:   rgb(var(--au-acc));
   --error-bg:       rgba(120,20,20,0.45);
 }
@@ -9502,7 +9502,8 @@ html[data-skin="aura"] .screen-header,
 html[data-skin="aura"] .browse-header,
 html[data-skin="aura"] .radio-toolbar,
 html[data-skin="aura"] .queue-header,
-html[data-skin="aura"] #desk-micro-player {
+html[data-skin="aura"] #desk-micro-player,
+html[data-skin="aura"] .lib-sidebar {
   background: var(--au-glass-up);
   -webkit-backdrop-filter: var(--au-blur-up);
   backdrop-filter: var(--au-blur-up);
@@ -9626,27 +9627,64 @@ html[data-skin="aura"] .home-card:not(:has(.home-card-art--circle))::before {
   backdrop-filter: var(--au-blur);
   pointer-events: none;
 }
-html[data-skin="aura"] .top-list-item {
+
+/* Texto de las cards de Inicio: margen para que no toque el borde del vidrio */
+html[data-skin="aura"] .home-card:not(:has(.home-card-art--circle)) :is(.home-card-name, .home-card-sub, .home-card-year, .home-card-count, .home-card-path) { padding-left: 5px; padding-right: 3px; }
+
+/* ── Filas de listas (v3.5.749): Más reproducidas, Examinar, Biblioteca, Historial, etc.
+   Las filas seguidas forman UN solo panel de vidrio oscuro (sin tarjeta por fila):
+   cada fila pinta su tramo del panel en ::before (esquinas redondeadas solo en la primera
+   y la última del grupo) y una línea fina divisoria en ::after. Nada cambia de lugar. */
+html[data-skin="aura"] {
+  --au-row: linear-gradient(90deg, rgba(255,255,255,calc(var(--au-ga) * 0.35)), rgba(255,255,255,calc(var(--au-ga) * 0.12))), rgba(var(--au-deep), calc(var(--au-ga) + 0.44));
+  --au-row-hi: linear-gradient(90deg, rgba(255,255,255,calc(var(--au-ga) * 0.35 + 0.08)), rgba(255,255,255,calc(var(--au-ga) * 0.12 + 0.06))), rgba(var(--au-deep), calc(var(--au-ga) + 0.44));
+  --au-row-x: 6px;
+}
+html[data-skin="aura"] :is(.top-list-item, .folder-row, .song-row, .lib-pl-item) {
   position: relative;
   isolation: isolate;
   border-bottom-color: transparent;
 }
-html[data-skin="aura"] .top-list-item::before {
+html[data-skin="aura"] .top-list-item { --au-row-x: -8px; }
+html[data-skin="aura"] :is(.top-list-item, .folder-row, .song-row, .lib-pl-item):is(:hover, :active, .active) { background: transparent; }
+html[data-skin="aura"] :is(.top-list-item, .folder-row, .song-row, .lib-pl-item)::before {
   content: '';
   position: absolute;
-  inset: 3px -8px;
+  top: 0; bottom: 0; left: var(--au-row-x); right: var(--au-row-x);
   z-index: -1;
-  border-radius: 14px;
-  background: var(--au-glass);
-  box-shadow: var(--au-edge), inset 0 0 0 1px var(--au-line);
-  -webkit-backdrop-filter: var(--au-blur);
-  backdrop-filter: var(--au-blur);
+  background: var(--au-row);
+  box-shadow: inset 1px 0 0 var(--au-line), inset -1px 0 0 var(--au-line);
   pointer-events: none;
   transition: background 0.2s;
 }
-html[data-skin="aura"] .top-list-item:hover,
-html[data-skin="aura"] .top-list-item:active { background: transparent; }
-html[data-skin="aura"] .top-list-item:hover::before { background: linear-gradient(155deg, rgba(255,255,255,0.22), rgba(255,255,255,0.08)), rgba(var(--au-tint), 0.42); }
-
-/* Texto de las cards de Inicio: margen para que no toque el borde del vidrio */
-html[data-skin="aura"] .home-card:not(:has(.home-card-art--circle)) :is(.home-card-name, .home-card-sub) { padding-left: 5px; padding-right: 3px; }
+/* primera fila del grupo: esquinas de arriba + borde superior */
+html[data-skin="aura"] :is(.top-list-item, .folder-row, .song-row, .lib-pl-item):not(:is(.top-list-item, .folder-row, .song-row, .lib-pl-item) + *)::before {
+  border-top-left-radius: 16px; border-top-right-radius: 16px;
+  box-shadow: inset 1px 0 0 var(--au-line), inset -1px 0 0 var(--au-line), inset 0 1px 0 rgba(255,255,255,0.22);
+}
+/* última fila del grupo: esquinas de abajo + borde inferior */
+html[data-skin="aura"] :is(.top-list-item, .folder-row, .song-row, .lib-pl-item):not(:has(+ :is(.top-list-item, .folder-row, .song-row, .lib-pl-item)))::before {
+  border-bottom-left-radius: 16px; border-bottom-right-radius: 16px;
+  box-shadow: inset 1px 0 0 var(--au-line), inset -1px 0 0 var(--au-line), inset 0 -1px 0 var(--au-line);
+}
+html[data-skin="aura"] :is(.top-list-item, .folder-row, .song-row, .lib-pl-item):not(:is(.top-list-item, .folder-row, .song-row, .lib-pl-item) + *):not(:has(+ :is(.top-list-item, .folder-row, .song-row, .lib-pl-item)))::before {
+  box-shadow: inset 0 0 0 1px var(--au-line), inset 0 1px 0 rgba(255,255,255,0.22);
+}
+/* línea divisoria entre filas */
+html[data-skin="aura"] :is(.top-list-item, .folder-row, .song-row, .lib-pl-item):has(+ :is(.top-list-item, .folder-row, .song-row, .lib-pl-item))::after {
+  content: '';
+  position: absolute;
+  bottom: 0; height: 1px;
+  left: calc(var(--au-row-x) + 12px); right: calc(var(--au-row-x) + 12px);
+  background: rgba(255,255,255,0.08);
+  pointer-events: none;
+}
+html[data-skin="aura"] :is(.top-list-item, .folder-row, .song-row, .lib-pl-item):hover::before { background: var(--au-row-hi); }
+html[data-skin="aura"] :is(.song-row, .lib-pl-item, .top-list-item).active::before {
+  background: linear-gradient(90deg, rgba(var(--au-acc),0.24), rgba(var(--au-acc),0.08)), rgba(var(--au-deep), calc(var(--au-ga) + 0.44));
+}
+html[data-skin="aura"] .song-row.goto-highlight::before { animation: aura-goto 2s ease-out forwards; }
+@keyframes aura-goto {
+  0%, 60% { background: linear-gradient(90deg, rgba(var(--au-acc),0.4), rgba(var(--au-acc),0.15)), rgba(var(--au-deep), 0.6); }
+}
+html[data-skin="aura"] :is(#lib-pl-detail-pane, #lib-pl-list-pane) :is(.song-row, .lib-pl-item) { --au-row-x: 2px; }
