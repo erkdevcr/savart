@@ -9546,6 +9546,9 @@ html[data-skin="aura"] .pinned-card {
   background: var(--au-glass);
   box-shadow: var(--au-edge), inset 0 0 0 1px var(--au-line);
 }
+/* v3.5.751: las ventanas de Ajustes con el mismo vidrio que las filas de canciones */
+html[data-skin="aura"] .settings-section,
+html[data-skin="aura"] .settings-danger { background: var(--au-row); }
 
 /* ── Botón principal y controles con acento: texto oscuro sobre el acento claro ── */
 html[data-skin="aura"] :is(.lang-btn.active, .skin-btn.active, .home-card-play-btn .play-btn-circle,
@@ -9688,3 +9691,14 @@ html[data-skin="aura"] .song-row.goto-highlight::before { animation: aura-goto 2
   0%, 60% { background: linear-gradient(90deg, rgba(var(--au-acc),0.4), rgba(var(--au-acc),0.15)), rgba(var(--au-deep), 0.6); }
 }
 html[data-skin="aura"] :is(#lib-pl-detail-pane, #lib-pl-list-pane) :is(.song-row, .lib-pl-item) { --au-row-x: 2px; }
+
+/* ── Encabezado de álbum / colección (Examinar y Biblioteca), v3.5.750:
+   vidrio debajo de la portada difuminada que ya pinta el encabezado ── */
+html[data-skin="aura"] .lib-detail-entity {
+  background: var(--au-glass-up);
+  -webkit-backdrop-filter: var(--au-blur-up);
+  backdrop-filter: var(--au-blur-up);
+  border-bottom-color: var(--au-line);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.14);
+}
+html[data-skin="aura"] .lib-detail-entity .entity-bg-blur { opacity: 0.42; }
