@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.744'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.745'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -1207,34 +1207,36 @@ const App = (() => {
      guardan en localStorage (savart_aura_vars) para que el script de index.html
      las aplique antes del primer paint. Paleta precalculada por fondo. */
   const _AURA_BGS = [
-    { id: 'fern', es: 'Helecho', en: 'Fern', pos: 'center 40%', acc: '204,240,97', tint: '52,63,39', deep: '28,34,22', ov: 0.12 },
-    { id: 'desert', es: 'Desierto', en: 'Desert', pos: 'center 78%', acc: '222,159,115', tint: '61,48,41', deep: '33,27,23', ov: 0.26 },
-    { id: 'dusk', es: 'Crepúsculo', en: 'Dusk', pos: 'center', acc: '112,101,236', tint: '58,38,64', deep: '32,22,34', ov: 0.12 },
-    { id: 'ocean', es: 'Océano', en: 'Ocean', pos: 'center 40%', acc: '90,181,246', tint: '38,47,64', deep: '22,26,34', ov: 0.23 },
-    { id: 'rays', es: 'Rayos de sol', en: 'Sun rays', pos: 'center 30%', acc: '115,159,222', tint: '43,50,59', deep: '24,28,32', ov: 0.25 },
-    { id: 'clouds', es: 'Nubes', en: 'Clouds', pos: 'center 45%', acc: '115,177,222', tint: '46,52,56', deep: '25,29,31', ov: 0.35 },
-    { id: 'pink', es: 'Cielo rosa', en: 'Pink sky', pos: 'center 80%', acc: '246,90,103', tint: '77,25,33', deep: '41,15,19', ov: 0.5 },
-    { id: 'pradera', es: 'Pradera', en: 'Meadow', pos: 'center 70%', acc: '90,155,246', tint: '40,61,62', deep: '23,33,33', ov: 0.34 },
-    { id: 'nubes', es: 'Cielo azul', en: 'Blue sky', pos: 'center', acc: '90,155,246', tint: '25,48,77', deep: '15,26,41', ov: 0.44 },
-    { id: 'atardecer', es: 'Atardecer', en: 'Sunset', pos: 'center 70%', acc: '246,155,90', tint: '61,41,47', deep: '33,23,26', ov: 0.23 },
-    { id: 'estelas', es: 'Estelas', en: 'Streaks', pos: 'center', acc: '90,155,246', tint: '25,48,77', deep: '15,27,41', ov: 0.15 },
-    { id: 'burbujas', es: 'Burbujas', en: 'Bubbles', pos: 'center', acc: '90,207,246', tint: '25,68,77', deep: '15,36,41', ov: 0.26 },
-    { id: 'aurora', es: 'Aurora', en: 'Aurora', pos: 'center 40%', acc: '90,181,246', tint: '25,55,77', deep: '15,30,41', ov: 0.12 },
+    { id: 'duna', es: 'Duna dorada', en: 'Golden dune', pos: 'center 30%', acc: '225,159,112', tint: '70,48,32', deep: '37,27,19', ov: 0.12 },
+    { id: 'sahara', es: 'Sahara', en: 'Sahara', pos: 'center 70%', acc: '245,155,91', tint: '45,44,58', deep: '25,25,31', ov: 0.12 },
+    { id: 'ocre', es: 'Dunas ocre', en: 'Ochre dunes', pos: 'center 55%', acc: '224,178,112', tint: '65,51,37', deep: '35,28,21', ov: 0.19 },
+    { id: 'crepusculo', es: 'Crepúsculo', en: 'Twilight', pos: 'center 60%', acc: '95,156,241', tint: '43,47,59', deep: '24,26,32', ov: 0.12 },
+    { id: 'helechos', es: 'Helechos', en: 'Ferns', pos: 'center', acc: '115,222,159', tint: '47,57,45', deep: '26,31,25', ov: 0.12 },
+    { id: 'follaje', es: 'Follaje', en: 'Foliage', pos: 'center', acc: '90,246,207', tint: '25,77,58', deep: '15,41,31', ov: 0.12 },
+    { id: 'hojas', es: 'Hojas', en: 'Leaves', pos: 'center', acc: '177,222,115', tint: '51,55,47', deep: '28,30,26', ov: 0.12 },
+    { id: 'planta', es: 'Planta', en: 'Plant', pos: 'center', acc: '177,222,115', tint: '54,55,47', deep: '29,30,26', ov: 0.12 },
+    { id: 'musgo', es: 'Musgo', en: 'Moss', pos: 'center', acc: '159,222,115', tint: '46,56,47', deep: '26,30,26', ov: 0.12 },
+    { id: 'arena', es: 'Arena', en: 'Sand', pos: 'center', acc: '205,210,222', tint: '43,46,59', deep: '24,26,32', ov: 0.12 },
+    { id: 'agua', es: 'Agua oscura', en: 'Dark water', pos: 'center', acc: '205,210,220', tint: '54,51,48', deep: '30,28,26', ov: 0.12 },
+    { id: 'remolinos', es: 'Remolinos', en: 'Ripples', pos: 'center', acc: '210,215,225', tint: '51,51,51', deep: '28,28,28', ov: 0.12 },
+    { id: 'humo-azul', es: 'Humo azul', en: 'Blue smoke', pos: 'center', acc: '101,180,236', tint: '32,53,70', deep: '19,29,37', ov: 0.12 },
+    { id: 'humo', es: 'Humo blanco', en: 'White smoke', pos: 'center', acc: '220,220,228', tint: '53,50,49', deep: '29,28,27', ov: 0.12 },
+    { id: 'via-lactea', es: 'Vía láctea', en: 'Milky Way', pos: 'center 40%', acc: '91,181,246', tint: '25,55,77', deep: '15,30,41', ov: 0.12 },
+    { id: 'luna', es: 'Luna', en: 'Moon', pos: 'center 40%', acc: '236,200,120', tint: '47,54,55', deep: '26,29,30', ov: 0.12 },
+    { id: 'estrellas', es: 'Estrellas', en: 'Stars', pos: 'center', acc: '107,158,230', tint: '30,48,72', deep: '18,27,38', ov: 0.12 },
+    { id: 'lago', es: 'Lago', en: 'Lake', pos: 'center 55%', acc: '115,159,222', tint: '41,49,61', deep: '23,27,33', ov: 0.12 },
     { id: 'seaclouds', es: 'Mar de nubes', en: 'Sea of clouds', pos: 'center 62%', acc: '91,181,246', tint: '35,55,67', deep: '20,30,36', ov: 0.36 },
     { id: 'dawn', es: 'Amanecer', en: 'Dawn', pos: 'center 65%', acc: '230,117,106', tint: '55,47,49', deep: '30,26,27', ov: 0.3 },
-    { id: 'mount', es: 'Montaña', en: 'Mountain', pos: 'center', acc: '115,159,222', tint: '42,51,60', deep: '24,28,32', ov: 0.44 },
-    { id: 'milky', es: 'Vía láctea', en: 'Milky Way', pos: 'center 30%', acc: '115,141,222', tint: '39,44,63', deep: '22,25,34', ov: 0.12 },
-    { id: 'peaks', es: 'Cumbres de noche', en: 'Night peaks', pos: 'center 70%', acc: '115,141,222', tint: '50,50,52', deep: '28,28,28', ov: 0.15 },
-    { id: 'water', es: 'Luces en el agua', en: 'Lights on water', pos: 'center 55%', acc: '103,157,234', tint: '37,48,65', deep: '21,26,35', ov: 0.28 },
-    { id: 'bokeh', es: 'Luces de colores', en: 'Colored lights', pos: 'center', acc: '90,129,246', tint: '36,42,66', deep: '21,24,35', ov: 0.12 },
-    { id: 'net', es: 'Red de luz', en: 'Light web', pos: 'center', acc: '115,141,222', tint: '34,45,68', deep: '20,25,36', ov: 0.12 },
+    { id: 'peaks', es: 'Cumbres', en: 'Peaks', pos: 'center 70%', acc: '115,141,222', tint: '50,50,52', deep: '28,28,28', ov: 0.15 },
+    { id: 'atardecer', es: 'Atardecer', en: 'Sunset', pos: 'center 70%', acc: '246,155,90', tint: '61,41,47', deep: '33,23,26', ov: 0.23 },
+    { id: 'aurora', es: 'Aurora', en: 'Aurora', pos: 'center 40%', acc: '90,181,246', tint: '25,55,77', deep: '15,30,41', ov: 0.12 },
   ];
   function _getSkin() {
     try { return localStorage.getItem('savart_skin') === 'aura' ? 'aura' : 'classic'; } catch (_) { return 'classic'; }
   }
   function _getAuraBg() {
-    let id = 'fern';
-    try { id = localStorage.getItem('savart_aura_bg') || 'fern'; } catch (_) {}
+    let id = _AURA_BGS[0].id;
+    try { id = localStorage.getItem('savart_aura_bg') || id; } catch (_) {}
     return _AURA_BGS.find(b => b.id === id) || _AURA_BGS[0];
   }
   const _AURA_PROPS = ['--au-img', '--au-pos', '--au-acc', '--au-tint', '--au-deep', '--au-ov', '--au-on', '--accent', '--accent-soft'];
