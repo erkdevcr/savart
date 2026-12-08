@@ -19,10 +19,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500&family=Baskervville:ital@0;1&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="styles.css?v=3.5.745">
+  <link rel="stylesheet" href="styles.css?v=3.5.747">
   <!-- Version global — fallback para Android donde el SW no se registra.
        IMPORTANTE: mantener sincronizada con APP_VERSION de sw.js en cada bump. -->
-  <script>window.SAVART_VERSION = '3.5.745';</script>
+  <script>window.SAVART_VERSION = '3.5.747';</script>
   <!-- Tema (v3.5.552): aplicar ANTES del primer paint para evitar flash del tema default -->
   <script>try{var _th=localStorage.getItem('savart_theme');if(_th&&_th!=='blue')document.documentElement.dataset.theme=_th;}catch(e){}</script>
   <!-- Tema Aura (v3.5.744): fondo + vidrio antes del primer paint -->
@@ -600,6 +600,20 @@
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg>
                 </button>
                 <div class="theme-picker-list aura-bg-list" id="aura-bg-list" style="display:none"></div>
+              </div>
+            </div>
+
+            <!-- Intensidad del vidrio (v3.5.747) — solo visible con Aura -->
+            <div class="settings-row" id="row-aura-glass" style="display:none">
+              <div>
+                <div class="settings-row-label" data-i18n="settings_aura_glass">Vidrio</div>
+              </div>
+              <div class="lang-toggle glass-toggle">
+                <button class="glass-btn" data-glass="clear">Claro</button>
+                <button class="glass-btn" data-glass="light">Ligero</button>
+                <button class="glass-btn" data-glass="medium">Medio</button>
+                <button class="glass-btn" data-glass="thick">Espeso</button>
+                <button class="glass-btn" data-glass="dense">Denso</button>
               </div>
             </div>
 
@@ -1915,27 +1929,27 @@
 </script>
 
 <!-- Savart modules -->
-<script src="js/config.js?v=3.5.745"></script>
-<script src="js/radio-stations.js?v=3.5.745"></script>
-<script src="js/icy-metadata.js?v=3.5.745"></script>
-<script src="js/radio-dvr.js?v=3.5.745"></script>
-<script src="js/auth.js?v=3.5.745"></script>
-<script src="js/drive.js?v=3.5.745"></script>
-<script src="js/db.js?v=3.5.745"></script>
-<script src="js/sync.js?v=3.5.745"></script>
-<script src="js/player.js?v=3.5.745"></script>
-<script src="js/meta.js?v=3.5.745"></script>
-<script src="js/lastfm.js?v=3.5.745"></script>
-<script src="js/audd.js?v=3.5.745"></script>
-<script src="js/musicbrainz.js?v=3.5.745"></script>
-<script src="js/discogs.js?v=3.5.745"></script>
-<script src="js/lyrics.js?v=3.5.745"></script>
-<script src="js/soundrop.js?v=3.5.745"></script>
-<script src="js/yt-auth.js?v=3.5.745"></script>
-<script src="js/yt-playlists.js?v=3.5.745"></script>
-<script src="js/ui.js?v=3.5.745"></script>
-<script src="js/app.js?v=3.5.745"></script>
-<script src="js/bg.js?v=3.5.745"></script>
+<script src="js/config.js?v=3.5.747"></script>
+<script src="js/radio-stations.js?v=3.5.747"></script>
+<script src="js/icy-metadata.js?v=3.5.747"></script>
+<script src="js/radio-dvr.js?v=3.5.747"></script>
+<script src="js/auth.js?v=3.5.747"></script>
+<script src="js/drive.js?v=3.5.747"></script>
+<script src="js/db.js?v=3.5.747"></script>
+<script src="js/sync.js?v=3.5.747"></script>
+<script src="js/player.js?v=3.5.747"></script>
+<script src="js/meta.js?v=3.5.747"></script>
+<script src="js/lastfm.js?v=3.5.747"></script>
+<script src="js/audd.js?v=3.5.747"></script>
+<script src="js/musicbrainz.js?v=3.5.747"></script>
+<script src="js/discogs.js?v=3.5.747"></script>
+<script src="js/lyrics.js?v=3.5.747"></script>
+<script src="js/soundrop.js?v=3.5.747"></script>
+<script src="js/yt-auth.js?v=3.5.747"></script>
+<script src="js/yt-playlists.js?v=3.5.747"></script>
+<script src="js/ui.js?v=3.5.747"></script>
+<script src="js/app.js?v=3.5.747"></script>
+<script src="js/bg.js?v=3.5.747"></script>
 
 <!-- v3.5.742 — Autocorrección de caché: si index.html y app.js son de versiones distintas (p. ej. durante un deploy
      el CDN sirvió una mezcla y el service worker la guardó), se vacía la caché del shell y se recarga UNA vez. -->

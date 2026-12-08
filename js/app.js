@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.745'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.747'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -1239,14 +1239,32 @@ const App = (() => {
     try { id = localStorage.getItem('savart_aura_bg') || id; } catch (_) {}
     return _AURA_BGS.find(b => b.id === id) || _AURA_BGS[0];
   }
-  const _AURA_PROPS = ['--au-img', '--au-pos', '--au-acc', '--au-tint', '--au-deep', '--au-ov', '--au-on', '--accent', '--accent-soft'];
+  const _AURA_PROPS = ['--au-img', '--au-pos', '--au-acc', '--au-tint', '--au-deep', '--au-ov', '--au-on', '--au-ga', '--au-gb', '--au-ga2', '--au-gb2', '--accent', '--accent-soft'];
   // Texto sobre el acento: oscuro si el acento es claro (lima, arena…), blanco si es oscuro
   function _auraOn(acc) {
     const [r, g, b] = acc.split(',').map(Number);
     return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.5 ? '#10140c' : '#ffffff';
   }
+  // Intensidad del vidrio (v3.5.747) — a: opacidad, b: desenfoque (px). El nivel "arriba"
+  // (menú, encabezados, reproductor) usa el siguiente de la lista.
+  const _AURA_GLASS = [
+    { id: 'clear',  es: 'Claro',  en: 'Clear',  a: 0.03, b: 8  },
+    { id: 'light',  es: 'Ligero', en: 'Light',  a: 0.09, b: 16 },
+    { id: 'medium', es: 'Medio',  en: 'Medium', a: 0.16, b: 26 },
+    { id: 'thick',  es: 'Espeso', en: 'Thick',  a: 0.25, b: 36 },
+    { id: 'dense',  es: 'Denso',  en: 'Dense',  a: 0.34, b: 46 },
+  ];
+  function _getAuraGlass() {
+    let id = 'medium';
+    try { id = localStorage.getItem('savart_aura_glass') || 'medium'; } catch (_) {}
+    const i = _AURA_GLASS.findIndex(g => g.id === id);
+    return i < 0 ? 2 : i;
+  }
   function _auraVars(b) {
+    const gi = _getAuraGlass(), g = _AURA_GLASS[gi];
+    const up = _AURA_GLASS[gi + 1] || { a: g.a + 0.08, b: g.b + 10 };
     return {
+      '--au-ga': String(g.a), '--au-gb': g.b + 'px', '--au-ga2': String(up.a), '--au-gb2': up.b + 'px',
       '--au-img': `url("backgrounds/${b.id}.webp")`, '--au-pos': b.pos,
       '--au-acc': b.acc, '--au-tint': b.tint, '--au-deep': b.deep, '--au-ov': String(b.ov),
       '--accent': `rgb(${b.acc})`, '--accent-soft': `rgba(${b.acc},0.22)`,
@@ -1277,6 +1295,14 @@ const App = (() => {
     const rowBg  = document.getElementById('row-aura-bg');
     if (rowAcc) rowAcc.style.display = aura ? 'none' : '';
     if (rowBg)  rowBg.style.display  = aura ? '' : 'none';
+    const rowGl  = document.getElementById('row-aura-glass');
+    if (rowGl)  rowGl.style.display  = aura ? '' : 'none';
+    const gi = _getAuraGlass(), en = UI.getLanguage?.() === 'en';
+    document.querySelectorAll('.glass-btn').forEach(btn => {
+      const g = _AURA_GLASS.find(x => x.id === btn.dataset.glass);
+      if (g) btn.textContent = en ? g.en : g.es;
+      btn.classList.toggle('active', btn.dataset.glass === _AURA_GLASS[gi].id);
+    });
     const b  = _getAuraBg();
     const th = document.getElementById('aura-bg-thumb');
     const nm = document.getElementById('aura-bg-name');
@@ -1286,6 +1312,12 @@ const App = (() => {
   function _initSkinPicker() {
     document.querySelectorAll('.skin-btn').forEach(btn =>
       btn.addEventListener('click', (e) => { e.stopPropagation(); _applySkin(btn.dataset.skin); }));
+    document.querySelectorAll('.glass-btn').forEach(btn =>
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        try { localStorage.setItem('savart_aura_glass', btn.dataset.glass); } catch (_) {}
+        _applySkin('aura');
+      }));
     const btn  = document.getElementById('aura-bg-btn');
     const list = document.getElementById('aura-bg-list');
     if (btn && list) {

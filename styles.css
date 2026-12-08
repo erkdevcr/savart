@@ -9423,6 +9423,16 @@ body.sd-track-active #btn-pexp-eq-open { opacity: 0.35; }
   background-size: cover;
 }
 .aura-bg-lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.glass-btn {
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: none;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.glass-btn.active { background: var(--accent); color: var(--au-on, #fff); }
 
 /* ═══════════════════════════════════════════════════════════════
    TEMA AURA (v3.5.744) — vidrio líquido sobre una foto de fondo.
@@ -9433,11 +9443,16 @@ body.sd-track-active #btn-pexp-eq-open { opacity: 0.35; }
    ═══════════════════════════════════════════════════════════════ */
 html[data-skin="aura"] {
   --au-acc: 204,240,97; --au-tint: 52,63,39; --au-deep: 28,34,22; --au-ov: 0.12;
-  --au-glass: linear-gradient(155deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0.05) 60%, rgba(255,255,255,0.03) 100%), rgba(var(--au-tint), 0.36);
-  --au-glass-hi: linear-gradient(155deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.07) 60%, rgba(255,255,255,0.04) 100%), rgba(var(--au-deep), 0.62);
+  /* Intensidad del vidrio (Ajustes > Vidrio): --au-ga = opacidad, --au-gb = desenfoque.
+     --au-ga2/--au-gb2 = un nivel más arriba (menú, encabezados y reproductor). */
+  --au-ga: 0.16; --au-gb: 26px; --au-ga2: 0.25; --au-gb2: 36px;
+  --au-glass: linear-gradient(155deg, rgba(255,255,255,calc(var(--au-ga) * 0.9)) 0%, rgba(255,255,255,calc(var(--au-ga) * 0.32)) 60%, rgba(255,255,255,calc(var(--au-ga) * 0.2)) 100%), rgba(var(--au-tint), calc(var(--au-ga) + 0.2));
+  --au-glass-up: linear-gradient(155deg, rgba(255,255,255,calc(var(--au-ga2) * 0.8)) 0%, rgba(255,255,255,calc(var(--au-ga2) * 0.3)) 60%, rgba(255,255,255,calc(var(--au-ga2) * 0.2)) 100%), rgba(var(--au-deep), calc(var(--au-ga2) + 0.28));
+  --au-glass-hi: linear-gradient(155deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.07) 60%, rgba(255,255,255,0.04) 100%), rgba(var(--au-deep), calc(var(--au-ga2) + 0.4));
   --au-edge: inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 0 rgba(255,255,255,0.05);
   --au-line: rgba(255,255,255,0.14);
-  --au-blur: blur(26px) saturate(165%);
+  --au-blur: blur(var(--au-gb)) saturate(165%);
+  --au-blur-up: blur(var(--au-gb2)) saturate(165%);
 
   --bg-base:      transparent;
   --bg-surface:   rgba(var(--au-tint), 0.34);
@@ -9488,12 +9503,12 @@ html[data-skin="aura"] .browse-header,
 html[data-skin="aura"] .radio-toolbar,
 html[data-skin="aura"] .queue-header,
 html[data-skin="aura"] #desk-micro-player {
-  background: var(--au-glass);
-  -webkit-backdrop-filter: var(--au-blur);
-  backdrop-filter: var(--au-blur);
+  background: var(--au-glass-up);
+  -webkit-backdrop-filter: var(--au-blur-up);
+  backdrop-filter: var(--au-blur-up);
   border-color: var(--au-line);
 }
-html[data-skin="aura"] #mini-player { box-shadow: var(--au-edge), 0 10px 30px -12px rgba(0,0,0,0.55); border: 1px solid var(--au-line); }
+html[data-skin="aura"] #mini-player { box-shadow: var(--au-edge), inset 0 0 0 1px var(--au-line), 0 10px 30px -12px rgba(0,0,0,0.55); }
 
 /* Barra lateral: ítems en píldora */
 html[data-skin="aura"] #sidebar .nav-item { border-radius: 999px; }
@@ -9517,8 +9532,8 @@ html[data-skin="aura"] #overlay-eq #screen-eq,
 html[data-skin="aura"] .ds-modal-card,
 html[data-skin="aura"] #ai-search-panel {
   background: var(--au-glass-hi);
-  -webkit-backdrop-filter: var(--au-blur);
-  backdrop-filter: var(--au-blur);
+  -webkit-backdrop-filter: var(--au-blur-up);
+  backdrop-filter: var(--au-blur-up);
   border-color: var(--au-line);
   box-shadow: var(--au-edge), 0 24px 60px -20px rgba(0,0,0,0.6);
 }
@@ -9553,9 +9568,9 @@ html[data-skin="aura"] #player-expanded {
 }
 @media (min-width: 768px) {
   html[data-skin="aura"] #player-expanded {
-    background: var(--au-glass);
-    -webkit-backdrop-filter: var(--au-blur);
-    backdrop-filter: var(--au-blur);
+    background: var(--au-glass-up);
+    -webkit-backdrop-filter: var(--au-blur-up);
+    backdrop-filter: var(--au-blur-up);
     border-left-color: var(--au-line);
   }
 }
@@ -9585,8 +9600,8 @@ html[data-skin="aura"] .boot-toast-bar-fill  { background: rgb(var(--au-acc)); }
 html[data-skin="aura"] .about-card,
 html[data-skin="aura"] .db-stats-card {
   background: var(--au-glass-hi);
-  -webkit-backdrop-filter: var(--au-blur);
-  backdrop-filter: var(--au-blur);
+  -webkit-backdrop-filter: var(--au-blur-up);
+  backdrop-filter: var(--au-blur-up);
   border-color: var(--au-line);
 }
 
@@ -9594,3 +9609,44 @@ html[data-skin="aura"] .db-stats-card {
 html[data-skin="aura"] .pl-picker-search-wrap { background: rgba(255,255,255,0.08); }
 html[data-skin="aura"] .settings-select option,
 html[data-skin="aura"] select option { background: rgb(var(--au-deep)); color: #fff; }
+
+/* ── Inicio (v3.5.746): base de vidrio detrás de cada card de playlist / canción reciente
+   y de cada fila de "Más reproducidas". Es un ::before detrás del contenido con un
+   borde mínimo alrededor de la portada — no cambia el tamaño ni la posición de nada. */
+html[data-skin="aura"] .home-cards-scroll { padding-top: 5px; padding-bottom: 7px; margin-top: -5px; margin-bottom: -7px; }
+html[data-skin="aura"] .home-card:not(:has(.home-card-art--circle))::before {
+  content: '';
+  position: absolute;
+  inset: -3px -3px -6px;
+  z-index: -1;
+  border-radius: 14px;
+  background: var(--au-glass);
+  box-shadow: var(--au-edge), inset 0 0 0 1px var(--au-line), 0 10px 24px -14px rgba(0,0,0,0.55);
+  -webkit-backdrop-filter: var(--au-blur);
+  backdrop-filter: var(--au-blur);
+  pointer-events: none;
+}
+html[data-skin="aura"] .top-list-item {
+  position: relative;
+  isolation: isolate;
+  border-bottom-color: transparent;
+}
+html[data-skin="aura"] .top-list-item::before {
+  content: '';
+  position: absolute;
+  inset: 3px -8px;
+  z-index: -1;
+  border-radius: 14px;
+  background: var(--au-glass);
+  box-shadow: var(--au-edge), inset 0 0 0 1px var(--au-line);
+  -webkit-backdrop-filter: var(--au-blur);
+  backdrop-filter: var(--au-blur);
+  pointer-events: none;
+  transition: background 0.2s;
+}
+html[data-skin="aura"] .top-list-item:hover,
+html[data-skin="aura"] .top-list-item:active { background: transparent; }
+html[data-skin="aura"] .top-list-item:hover::before { background: linear-gradient(155deg, rgba(255,255,255,0.22), rgba(255,255,255,0.08)), rgba(var(--au-tint), 0.42); }
+
+/* Texto de las cards de Inicio: margen para que no toque el borde del vidrio */
+html[data-skin="aura"] .home-card:not(:has(.home-card-art--circle)) :is(.home-card-name, .home-card-sub) { padding-left: 5px; padding-right: 3px; }
