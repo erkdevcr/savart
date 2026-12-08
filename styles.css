@@ -9489,6 +9489,12 @@ html[data-skin="aura"] body::before {
     var(--au-img) var(--au-pos, center) / cover no-repeat,
     rgb(var(--au-deep));
 }
+/* v3.5.752 (prueba): fondo desenfocado. Se agranda para que el blur no deje bordes claros. */
+html[data-skin="aura"] { --au-bgblur: 8px; }
+html[data-skin="aura"] body::before {
+  inset: calc(var(--au-bgblur) * -3);
+  filter: blur(var(--au-bgblur));
+}
 html[data-skin="aura"] #bg-dots,
 html[data-skin="aura"] #bg-dots-exp,
 html[data-skin="aura"] #bg-dots-ds { display: none !important; }
@@ -9563,12 +9569,21 @@ html[data-skin="aura"] .theme-picker-btn,
 html[data-skin="aura"] .settings-select { background-color: rgba(255,255,255,0.10); border-color: rgba(255,255,255,0.2); }
 
 /* ── Reproductor: móvil = pantalla completa con la misma foto; escritorio = columna de vidrio ── */
-html[data-skin="aura"] #player-expanded {
-  background:
-    radial-gradient(120% 90% at 50% 10%, transparent 40%, rgba(0,0,0,0.38) 100%),
-    linear-gradient(180deg, rgba(0,0,0,calc(var(--au-ov) * 0.6 + 0.08)), rgba(0,0,0,calc(var(--au-ov) + 0.12))),
-    var(--au-img) var(--au-pos, center) / cover no-repeat,
-    rgb(var(--au-deep));
+html[data-skin="aura"] #player-expanded { background: rgb(var(--au-deep)); }
+@media (max-width: 767px) {
+  html[data-skin="aura"] #player-expanded::before {
+    content: '';
+    position: absolute;
+    inset: calc(var(--au-bgblur) * -3);
+    z-index: -1;
+    pointer-events: none;
+    filter: blur(var(--au-bgblur));
+    background:
+      radial-gradient(120% 90% at 50% 10%, transparent 40%, rgba(0,0,0,0.38) 100%),
+      linear-gradient(180deg, rgba(0,0,0,calc(var(--au-ov) * 0.6 + 0.08)), rgba(0,0,0,calc(var(--au-ov) + 0.12))),
+      var(--au-img) var(--au-pos, center) / cover no-repeat,
+      rgb(var(--au-deep));
+  }
 }
 @media (min-width: 768px) {
   html[data-skin="aura"] #player-expanded {
