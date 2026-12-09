@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.760'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.762'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -17190,7 +17190,9 @@ const App = (() => {
    */
   // ── Lyrics font size ─────────────────────────────────────────────────────
   const LYRICS_FONT_MIN = 10;
-  const LYRICS_FONT_MAX = 26;
+  const LYRICS_FONT_MAX = 56;   // v3.5.761: antes 26 — más grande para leer de lejos
+  // v3.5.761: escalones — de a 1 px en tamaños chicos, saltos mayores en los grandes
+  const LYRICS_FONT_STEPS = [10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26, 28, 32, 36, 40, 44, 48, 56];
   let _lyricsFontSize = parseInt(localStorage.getItem('savart_lyrics_font') || '14', 10);
 
   function _applyLyricsFontSize() {
@@ -17202,7 +17204,11 @@ const App = (() => {
   }
 
   function _setLyricsFontSize(delta) {
-    _lyricsFontSize = Math.max(LYRICS_FONT_MIN, Math.min(LYRICS_FONT_MAX, _lyricsFontSize + delta));
+    const cur = _lyricsFontSize;
+    let next;
+    if (delta > 0) next = LYRICS_FONT_STEPS.find(v => v > cur) ?? LYRICS_FONT_MAX;
+    else           next = [...LYRICS_FONT_STEPS].reverse().find(v => v < cur) ?? LYRICS_FONT_MIN;
+    _lyricsFontSize = Math.max(LYRICS_FONT_MIN, Math.min(LYRICS_FONT_MAX, next));
     localStorage.setItem('savart_lyrics_font', String(_lyricsFontSize));
     _applyLyricsFontSize();
   }
@@ -19504,6 +19510,15 @@ const App = (() => {
       const closeSheet = () => _closeWithAnimation(sheet.id, '.ctrl-sheet-card');
       sheet.querySelector('.ctrl-sheet-backdrop')?.addEventListener('click', closeSheet);
       sheet.querySelector('.ctrl-sheet-close-btn')?.addEventListener('click', closeSheet);
+    });
+
+    // v3.5.761: Restablecer → velocidad normal (1.00× / 100 %). Pasa por el mismo evento del
+    // slider, así respeta "Guardar para esta canción" si está activado.
+    document.getElementById('btn-tempo-reset')?.addEventListener('click', () => {
+      const sl = document.getElementById('overlay-tempo-slider');
+      if (!sl) return;
+      sl.value = '100';
+      sl.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
     // Overlay tempo slider (inside overlay-speed)
