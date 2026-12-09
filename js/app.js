@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.758'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.760'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -21145,6 +21145,24 @@ const App = (() => {
       _invalidateSearchCache();
       Promise.resolve(_startDriveIndex()).then(() => DriveIndex.rebuild()).catch(() => {});
     });
+
+    // v3.5.759: Atrás y el orden pasaron a la fila del título — la barra de acciones queda solo
+    // con Rescan + leyenda; se oculta mientras ninguno de los dos esté visible.
+    {
+      const bar = document.getElementById('browse-action-bar');
+      const watched = ['btn-browse-rescan', 'browse-legend-rescan', 'browse-legend-manual']
+        .map(id => document.getElementById(id)).filter(Boolean);
+      const update = () => {
+        if (!bar) return;
+        const any = watched.some(el => el.style.display !== 'none' && getComputedStyle(el).display !== 'none');
+        bar.classList.toggle('is-empty', !any);
+      };
+      if (bar && watched.length) {
+        const mo = new MutationObserver(update);
+        watched.forEach(el => mo.observe(el, { attributes: true, attributeFilter: ['style', 'class'] }));
+        update();
+      }
+    }
 
     // Browse: back button — never navigates above MSK (CONFIG.ROOT_FOLDER_ID)
     document.getElementById('btn-browse-back')?.addEventListener('click', async () => {

@@ -19,10 +19,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500&family=Baskervville:ital@0;1&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="styles.css?v=3.5.758">
+  <link rel="stylesheet" href="styles.css?v=3.5.760">
   <!-- Version global — fallback para Android donde el SW no se registra.
        IMPORTANTE: mantener sincronizada con APP_VERSION de sw.js en cada bump. -->
-  <script>window.SAVART_VERSION = '3.5.758';</script>
+  <script>window.SAVART_VERSION = '3.5.760';</script>
   <!-- Tema (v3.5.552): aplicar ANTES del primer paint para evitar flash del tema default -->
   <script>try{var _th=localStorage.getItem('savart_theme');if(_th&&_th!=='blue')document.documentElement.dataset.theme=_th;}catch(e){}</script>
   <!-- Tema Aura (v3.5.744): fondo + vidrio antes del primer paint -->
@@ -180,62 +180,66 @@
       <div class="browse-header">
         <!-- Row 1: current folder name (prominent) -->
         <div class="browse-title-row">
-          <svg class="browse-folder-icon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
-          <h1 class="browse-current-name" id="browse-folder-name">Mi Drive</h1>
-          <button id="btn-browse-folder-more" class="btn-more browse-folder-more-btn" aria-label="Más opciones" style="display:none">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
-          </button>
-        </div>
-        <!-- Row 1b: chip (album/collection) + item count — directly below title -->
-        <div id="browse-item-count" class="browse-item-count"></div>
-        <!-- Row 2: parent path (all crumbs before current — each clickable) -->
-        <div class="browse-path">
-          <!-- Rendered by UI.renderBreadcrumb() — hidden when at root -->
-        </div>
-        <!-- Row 3: actions bar (always present) -->
-        <div id="browse-action-bar">
+          <!-- v3.5.759: Atrás a la izquierda del ícono de carpeta (en móvil, solo la flecha) -->
           <button id="btn-browse-back" class="btn-sort-toggle" aria-label="Carpeta anterior" style="display:none">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
             <span data-i18n="browse_back">Atrás</span>
           </button>
-          <!-- sort+rescan group: margin-left:auto pins them to the right; flex-shrink:0 prevents legend from squeezing them -->
-          <div id="browse-action-right">
-            <div id="sort-wrap" style="position:relative">
-              <button id="btn-browse-sort" class="btn-sort-toggle" aria-label="Ordenar">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"/></svg>
-                <span id="sort-label">A–Z</span>
-                <svg id="sort-chevron" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" style="transition:transform 0.2s"><path d="M7 10l5 5 5-5z"/></svg>
-              </button>
-              <div id="sort-dropdown" class="sort-dropdown" style="display:none">
-                <button class="sort-option" data-mode="name_asc">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"/></svg>
-                  A–Z
-                </button>
-                <button class="sort-option" data-mode="name_desc">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="transform:scaleY(-1)"><path d="M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"/></svg>
-                  Z–A
-                </button>
-                <button class="sort-option" data-mode="size_desc">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M9 3L5 6.99h3V14h2V6.99h3L9 3zm7 14.01V10h-2v7.01h-3L15 21l4-3.99h-3z"/></svg>
-                  Tamaño
-                </button>
-              </div>
-            </div>
-            <button id="btn-browse-rescan" class="btn-sort-toggle" aria-label="Rescan con MusicBrainz" title="Rescan con MusicBrainz" style="display:none">
-              <svg id="browse-rescan-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-              <span data-i18n="rescan_btn">Rescan</span>
+          <svg class="browse-folder-icon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+          <h1 class="browse-current-name" id="browse-folder-name">Mi Drive</h1>
+          <!-- v3.5.759: orden arriba a la derecha (en móvil, solo el ícono) -->
+          <div id="sort-wrap" style="position:relative">
+            <button id="btn-browse-sort" class="btn-sort-toggle" aria-label="Ordenar">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"/></svg>
+              <span id="sort-label">A–Z</span>
+              <svg id="sort-chevron" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" style="transition:transform 0.2s"><path d="M7 10l5 5 5-5z"/></svg>
             </button>
-            <div class="dot-legend dot-legend--browse" aria-label="Leyenda">
-              <span id="browse-legend-rescan" class="dot-legend-item" style="display:none">
-                <span class="dot-legend-dot" style="background:#4caf50"></span>
-                <span class="dot-legend-label dot-legend-rescan" data-i18n="lbl_rescanned">Rescaneada</span>
-              </span>
-              <span id="browse-legend-manual" class="dot-legend-item" style="display:none">
-                <span class="dot-legend-dot" style="background:#4a90e2"></span>
-                <span class="dot-legend-label dot-legend-manual" data-i18n="lbl_manual_edit">Ajuste manual</span>
-              </span>
+            <div id="sort-dropdown" class="sort-dropdown" style="display:none">
+              <button class="sort-option" data-mode="name_asc">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"/></svg>
+                A–Z
+              </button>
+              <button class="sort-option" data-mode="name_desc">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="transform:scaleY(-1)"><path d="M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"/></svg>
+                Z–A
+              </button>
+              <button class="sort-option" data-mode="size_desc">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M9 3L5 6.99h3V14h2V6.99h3L9 3zm7 14.01V10h-2v7.01h-3L15 21l4-3.99h-3z"/></svg>
+                Tamaño
+              </button>
             </div>
           </div>
+          <button id="btn-browse-folder-more" class="btn-more browse-folder-more-btn" aria-label="Más opciones" style="display:none">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+          </button>
+        </div>
+        <!-- Row 1b: chip (album/collection) + item count, y a la derecha Rescan + leyenda
+             (v3.5.759: antes la barra de acciones era una fila aparte) -->
+        <div class="browse-meta-row">
+          <div id="browse-item-count" class="browse-item-count"></div>
+          <div id="browse-action-bar">
+            <!-- rescan + leyenda (Atrás y el orden pasaron a la fila del título en v3.5.759) -->
+            <div id="browse-action-right">
+              <button id="btn-browse-rescan" class="btn-sort-toggle" aria-label="Rescan con MusicBrainz" title="Rescan con MusicBrainz" style="display:none">
+                <svg id="browse-rescan-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                <span data-i18n="rescan_btn">Rescan</span>
+              </button>
+              <div class="dot-legend dot-legend--browse" aria-label="Leyenda">
+                <span id="browse-legend-rescan" class="dot-legend-item" style="display:none">
+                  <span class="dot-legend-dot" style="background:#4caf50"></span>
+                  <span class="dot-legend-label dot-legend-rescan" data-i18n="lbl_rescanned">Rescaneada</span>
+                </span>
+                <span id="browse-legend-manual" class="dot-legend-item" style="display:none">
+                  <span class="dot-legend-dot" style="background:#4a90e2"></span>
+                  <span class="dot-legend-label dot-legend-manual" data-i18n="lbl_manual_edit">Ajuste manual</span>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <!-- Row 2: parent path (all crumbs before current — each clickable) -->
+        <div class="browse-path">
+          <!-- Rendered by UI.renderBreadcrumb() — hidden when at root -->
         </div>
         <!-- Row 4: search bar (always visible, drives Drive-wide search) -->
         <div class="browse-search-row">
@@ -1940,27 +1944,27 @@
 </script>
 
 <!-- Savart modules -->
-<script src="js/config.js?v=3.5.758"></script>
-<script src="js/radio-stations.js?v=3.5.758"></script>
-<script src="js/icy-metadata.js?v=3.5.758"></script>
-<script src="js/radio-dvr.js?v=3.5.758"></script>
-<script src="js/auth.js?v=3.5.758"></script>
-<script src="js/drive.js?v=3.5.758"></script>
-<script src="js/db.js?v=3.5.758"></script>
-<script src="js/sync.js?v=3.5.758"></script>
-<script src="js/player.js?v=3.5.758"></script>
-<script src="js/meta.js?v=3.5.758"></script>
-<script src="js/lastfm.js?v=3.5.758"></script>
-<script src="js/audd.js?v=3.5.758"></script>
-<script src="js/musicbrainz.js?v=3.5.758"></script>
-<script src="js/discogs.js?v=3.5.758"></script>
-<script src="js/lyrics.js?v=3.5.758"></script>
-<script src="js/soundrop.js?v=3.5.758"></script>
-<script src="js/yt-auth.js?v=3.5.758"></script>
-<script src="js/yt-playlists.js?v=3.5.758"></script>
-<script src="js/ui.js?v=3.5.758"></script>
-<script src="js/app.js?v=3.5.758"></script>
-<script src="js/bg.js?v=3.5.758"></script>
+<script src="js/config.js?v=3.5.760"></script>
+<script src="js/radio-stations.js?v=3.5.760"></script>
+<script src="js/icy-metadata.js?v=3.5.760"></script>
+<script src="js/radio-dvr.js?v=3.5.760"></script>
+<script src="js/auth.js?v=3.5.760"></script>
+<script src="js/drive.js?v=3.5.760"></script>
+<script src="js/db.js?v=3.5.760"></script>
+<script src="js/sync.js?v=3.5.760"></script>
+<script src="js/player.js?v=3.5.760"></script>
+<script src="js/meta.js?v=3.5.760"></script>
+<script src="js/lastfm.js?v=3.5.760"></script>
+<script src="js/audd.js?v=3.5.760"></script>
+<script src="js/musicbrainz.js?v=3.5.760"></script>
+<script src="js/discogs.js?v=3.5.760"></script>
+<script src="js/lyrics.js?v=3.5.760"></script>
+<script src="js/soundrop.js?v=3.5.760"></script>
+<script src="js/yt-auth.js?v=3.5.760"></script>
+<script src="js/yt-playlists.js?v=3.5.760"></script>
+<script src="js/ui.js?v=3.5.760"></script>
+<script src="js/app.js?v=3.5.760"></script>
+<script src="js/bg.js?v=3.5.760"></script>
 
 <!-- v3.5.742 — Autocorrección de caché: si index.html y app.js son de versiones distintas (p. ej. durante un deploy
      el CDN sirvió una mezcla y el service worker la guardó), se vacía la caché del shell y se recarga UNA vez. -->

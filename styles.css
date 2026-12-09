@@ -9437,6 +9437,76 @@ body.sd-track-active #btn-pexp-eq-open { opacity: 0.35; }
 /* v3.5.756: estado del índice de búsqueda visible siempre (también en escritorio, donde las descripciones de Ajustes van ocultas) */
 #drive-index-status { display: block; font-size: 11px; color: var(--text-muted); margin-top: 2px; }
 
+/* v3.5.759: Explorar — "Atrás" a la izquierda del ícono de carpeta y el orden arriba a la derecha */
+.browse-title-row #btn-browse-back { flex-shrink: 0; }
+.browse-title-row #sort-wrap { margin-left: auto; flex-shrink: 0; }
+.browse-title-row .browse-folder-more-btn { margin-left: 0; }
+/* Rescan + leyenda comparten fila con el chip y la cantidad (antes eran una fila aparte) */
+.browse-meta-row { display: flex; align-items: center; gap: 10px; }
+.browse-meta-row .browse-item-count { flex: 1 1 auto; min-width: 0; }
+.browse-meta-row #browse-action-bar {
+  border-top: 0; padding: 0 16px 8px 0; margin-left: auto;
+}
+.browse-meta-row #browse-action-bar.is-empty { display: none; }
+.browse-meta-row:not(:has(.browse-item-count:not(:empty))):has(#browse-action-bar.is-empty) { display: none; }
+@media (max-width: 767px) {
+  .browse-title-row #btn-browse-back,
+  .browse-title-row #btn-browse-sort {
+    width: 32px; height: 32px; padding: 0;
+    justify-content: center; border-radius: 50%;
+  }
+  .browse-title-row #btn-browse-back svg,
+  .browse-title-row #btn-browse-sort svg { width: 16px; height: 16px; }
+  #btn-browse-back span,
+  #btn-browse-sort #sort-label,
+  #btn-browse-sort #sort-chevron { display: none; }
+}
+
+/* v3.5.760: la cola entra y sale POR ENCIMA del reproductor. Antes el reproductor desaparecía
+   de golpe al abrirla (y reaparecía de golpe al cerrarla); ahora queda debajo y se desvanece
+   mientras la cola sube, y vuelve a aparecer mientras la cola baja. */
+#player-expanded.showing-queue .pexp-now-playing-view,
+#player-expanded.hiding-queue  .pexp-now-playing-view {
+  display: flex;
+  pointer-events: none;
+}
+#player-expanded.showing-queue .pexp-now-playing-view {
+  animation: pexpUnderOut 0.28s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+#player-expanded.hiding-queue .pexp-now-playing-view {
+  animation: pexpUnderIn 0.22s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+@keyframes pexpUnderOut {
+  from { opacity: 1; transform: scale(1); }
+  to   { opacity: 0; transform: scale(0.97); visibility: hidden; }
+}
+@keyframes pexpUnderIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@media (min-width: 768px) {
+  /* escritorio: la cola y el mini reproductor van en una capa sobre el reproductor */
+  #player-expanded.showing-queue .pexp-queue-view,
+  #player-expanded.hiding-queue  .pexp-queue-view {
+    position: absolute;
+    left: 0; right: 0; top: 0; bottom: 84px;
+    z-index: 3;
+  }
+  #player-expanded.showing-queue #desk-micro-player,
+  #player-expanded.hiding-queue  #desk-micro-player {
+    display: flex;
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    z-index: 3;
+  }
+  #player-expanded.showing-queue #desk-micro-player {
+    animation: sheetUpDesk 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #player-expanded.hiding-queue #desk-micro-player {
+    animation: sheetDownDesk 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════════
    TEMA AURA (v3.5.744) — vidrio líquido sobre una foto de fondo.
    Se activa con data-skin="aura" en <html>. Las variables --au-*
