@@ -9873,4 +9873,6 @@ html[data-skin="aura"] .lib-detail-entity .entity-bg-blur { opacity: 0.42; }
    el panel de vidrio queda alineado con el buscador en vez de casi tocar los bordes de la columna */
 @media (min-width: 768px) {
   html[data-skin="aura"] #screen-browse :is(.item-list, #search-results) { padding-left: 6px; padding-right: 6px; }
+  /* v3.5.772: y 12 px de separación arriba (antes 4 px), igual que a los lados */
+  html[data-skin="aura"] #screen-browse .item-list:not(#search-results) { padding-top: 12px; }
 }
