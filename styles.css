@@ -9559,6 +9559,21 @@ html[data-skin="aura"] .tempo-reset-btn { background: rgba(255,255,255,0.08); bo
   #sidebar .sidebar-logo svg { width: 41px; height: 27px; }
 }
 
+/* v3.5.763: escritorio — Rescan + leyenda en la fila del título, a la derecha del orden */
+.browse-title-row #browse-action-bar {
+  border-top: 0; padding: 0; margin: 0;
+  flex-shrink: 0;
+}
+.browse-title-row #browse-action-bar.is-empty { display: none; }
+
+/* v3.5.764: escritorio — la ruta (breadcrumb) va a la derecha de "ÁLBUM · 2 elementos" */
+.browse-meta-row .browse-path {
+  flex: 1 1 auto; min-width: 0;
+  padding: 2px 16px 8px 0;
+}
+.browse-meta-row:has(.browse-path) .browse-item-count { flex: 0 0 auto; padding-right: 0; }
+.browse-meta-row .browse-item-count:empty + .browse-path { padding-left: 11px; }
+
 /* ═══════════════════════════════════════════════════════════════
    TEMA AURA (v3.5.744) — vidrio líquido sobre una foto de fondo.
    Se activa con data-skin="aura" en <html>. Las variables --au-*

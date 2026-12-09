@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.762'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.764'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -21177,6 +21177,29 @@ const App = (() => {
         watched.forEach(el => mo.observe(el, { attributes: true, attributeFilter: ['style', 'class'] }));
         update();
       }
+    }
+
+    // v3.5.763: en escritorio Rescan + leyenda suben a la fila del título, a la derecha del orden
+    // (la leyenda empuja los botones hacia la izquierda); en móvil se quedan junto al chip y la cantidad.
+    {
+      const bar  = document.getElementById('browse-action-bar');
+      const sortW = document.getElementById('sort-wrap');
+      const meta = document.querySelector('#screen-browse .browse-meta-row');
+      const mq   = window.matchMedia('(min-width: 768px)');
+      // v3.5.764: en escritorio la ruta (breadcrumb) sube a la fila de "2 elementos", a su derecha
+      const path  = document.querySelector('#screen-browse .browse-path');
+      const count = document.getElementById('browse-item-count');
+      const place = () => {
+        if (!bar || !sortW || !meta) return;
+        if (mq.matches) { if (bar.previousElementSibling !== sortW) sortW.after(bar); }
+        else if (bar.parentElement !== meta) meta.appendChild(bar);
+        if (path && count) {
+          if (mq.matches) { if (path.previousElementSibling !== count) count.after(path); }
+          else if (path.previousElementSibling !== meta) meta.after(path);
+        }
+      };
+      place();
+      mq.addEventListener?.('change', place);
     }
 
     // Browse: back button — never navigates above MSK (CONFIG.ROOT_FOLDER_ID)
