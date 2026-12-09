@@ -9434,6 +9434,9 @@ body.sd-track-active #btn-pexp-eq-open { opacity: 0.35; }
 }
 .glass-btn.active { background: var(--accent); color: var(--au-on, #fff); }
 
+/* v3.5.756: estado del índice de búsqueda visible siempre (también en escritorio, donde las descripciones de Ajustes van ocultas) */
+#drive-index-status { display: block; font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
 /* ═══════════════════════════════════════════════════════════════
    TEMA AURA (v3.5.744) — vidrio líquido sobre una foto de fondo.
    Se activa con data-skin="aura" en <html>. Las variables --au-*
