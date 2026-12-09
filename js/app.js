@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.754'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.755'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -504,7 +504,7 @@ const App = (() => {
 
     // 5. Inside a subfolder in Browse?
     if (typeof UI !== 'undefined' && UI.getCurrentView() === 'browse' && _breadcrumb.length > 0) {
-      // v3.5.754: carpeta abierta desde resultados de búsqueda → volver a los resultados
+      // v3.5.755: carpeta abierta desde resultados de búsqueda → volver a los resultados
       if (_searchReturn && _searchReturn.folderId === _breadcrumb[_breadcrumb.length - 1]?.id && _restoreSearchReturn()) return;
       if (_breadcrumb.length === 1) {
         // At top-level folder → go to root
@@ -544,7 +544,7 @@ const App = (() => {
       // Resume live polling in case it was stopped while the token was expired
       Sync.startLiveSync(_onSyncDataChanged);
       console.log('[App] Token renovado — sesión continuada sin reiniciar.');
-      _startDriveIndex();   // v3.5.754: retoma el índice si quedó a medias por el token
+      _startDriveIndex();   // v3.5.755: retoma el índice si quedó a medias por el token
       return;
     }
 
@@ -689,7 +689,7 @@ const App = (() => {
     };
     // Queue compartido: leer la cola del último dispositivo (solo al abrir)
     _accountCheckDone.then(() => _bootRestore).then(() => _bootSharedQueue());
-    // v3.5.754: índice local de Drive — se carga de IndexedDB apenas se confirma la cuenta
+    // v3.5.755: índice local de Drive — se carga de IndexedDB apenas se confirma la cuenta
     // (búsqueda instantánea desde el arranque); si no existe se construye en segundo plano.
     _accountCheckDone.then(() => setTimeout(() => _startDriveIndex(), 800));
     _accountCheckDone.then(() => Sync.readHome())
@@ -714,7 +714,7 @@ const App = (() => {
           _hideBootToast();
           // Boot ID3 refresh — 5 s after sync completes (or fails).
           setTimeout(() => _bootId3Refresh().catch(() => {}), 5000);
-          _startDriveIndex();   // v3.5.754: por si el arranque temprano no corrió (sin red al abrir)
+          _startDriveIndex();   // v3.5.755: por si el arranque temprano no corrió (sin red al abrir)
         });
       });
 
@@ -4270,6 +4270,15 @@ const App = (() => {
           year:         bestYear,
           thumbnailUrl: bestThumb || enriched.thumbnailUrl,
         };
+        {
+          const th = dbEnriched.thumbnailUrl;
+          _playerInfo.set(track.id, {
+            displayName: bestName || undefined, artist: bestArtist || undefined,
+            albumName: bestAlbum || undefined, year: bestYear || undefined,
+            thumbnailUrl: (th && th !== 'id3') ? th : undefined,
+          });
+          if (_playerInfo.size > 200) _playerInfo.delete(_playerInfo.keys().next().value);
+        }
         UI.updateMiniPlayer(dbEnriched, Player.isPlaying());
         UI.updateExpandedPlayer(dbEnriched, Player.isPlaying());
         if (bestName) document.title = `${bestName} — Savart`;
@@ -4360,6 +4369,7 @@ const App = (() => {
               // Persist so _loadHomeData and future sessions pick it up
               DB.setMeta(track.id, { thumbnailUrl: earlyUrl }).catch(() => {});
               Meta.forcePatch(track.id, { coverUrl: earlyUrl });
+              _playerInfo.set(track.id, { ...(_playerInfo.get(track.id) || {}), thumbnailUrl: earlyUrl });
 
               // Patch all visible surfaces (home cards, rows, queue) immediately
               _updateHomeCardThumbnail(track.id, earlyUrl);
@@ -4519,21 +4529,29 @@ const App = (() => {
    * @param {DriveItem|null} track
    * @returns {DriveItem|null}
    */
+  /* v3.5.755: datos que _onTrackChange resolvió desde la DB (artista, portada…) para la pista.
+     El caché de Meta se reemplaza entero cuando el archivo completo se re-parsea (ID3 crudo:
+     sin artista ni portada si el MP3 no trae tags) — sin este respaldo, abrir el reproductor
+     después mostraba la canción sin portada ni artista aunque el mini-player sí los tenía. */
+  const _playerInfo = new Map();   // id → { displayName, artist, albumName, year, thumbnailUrl }
+
   function _enrichTrack(track) {
     if (!track || typeof Meta === 'undefined') return track;
     const meta = Meta.getCached(track.id);
+    const pi   = _playerInfo.get(track.id) || null;
     // Meta cache is patched with DB values by _onTrackChange (via Meta.forcePatch),
     // so meta.title / meta.artist reflect the enriched/manual DB names, not just
     // raw ID3 tags. Prefer cache over track.* (which may be the original filename).
     return {
       ...track,
-      displayName:   (meta?.title)    || track.displayName  || track.name,
-      artist:        (meta?.artist)   || track.artist        || '',
-      albumName:     (meta?.album)    || track.albumName    || '',
-      year:          (meta?.year)     || track.year          || '',
+      displayName:   (meta?.title)    || pi?.displayName || track.displayName  || track.name,
+      artist:        (meta?.artist)   || pi?.artist      || track.artist        || '',
+      albumName:     (meta?.album)    || pi?.albumName   || track.albumName    || '',
+      year:          (meta?.year)     || pi?.year        || track.year          || '',
       // blob: del track filtrado (fix A3): la cola restaurada de IDB traía
       // object URLs de la sesión anterior — muertos → onerror → placeholder.
       thumbnailUrl:  (meta?.coverUrl)
+        || pi?.thumbnailUrl
         || ((track.thumbnailUrl === 'id3' || track.thumbnailUrl?.startsWith('blob:')) ? null : track.thumbnailUrl)
         || null,
       bitrate:       meta?.bitrate      ?? track.bitrate      ?? null,
@@ -8930,7 +8948,7 @@ const App = (() => {
    * Walks up Drive hierarchy via getFileInfo(parents[0]) until hitting root.
    * Returns [{id, name}, ...] from root to folder (inclusive).
    */
-  /* ── Índice local de Drive (v3.5.754) ───────────────────── */
+  /* ── Índice local de Drive (v3.5.755) ───────────────────── */
 
   let _driveIndexWired = false;
   function _startDriveIndex() {
@@ -9076,7 +9094,7 @@ const App = (() => {
       }
     }
 
-    // v3.5.754: fuera de la carpeta abierta desde la búsqueda (y de sus subcarpetas) → olvidar el regreso
+    // v3.5.755: fuera de la carpeta abierta desde la búsqueda (y de sus subcarpetas) → olvidar el regreso
     if (_searchReturn && folder.id !== _searchReturn.folderId && !_breadcrumb.some(b => b.id === _searchReturn.folderId)) {
       _searchReturn = null;
     }
@@ -9115,7 +9133,7 @@ const App = (() => {
       return;
     }
 
-    /* v3.5.754: PINTADO INSTANTÁNEO (stale-while-revalidate). Si la carpeta ya se abrió antes
+    /* v3.5.755: PINTADO INSTANTÁNEO (stale-while-revalidate). Si la carpeta ya se abrió antes
        (folders_cache), se pinta de inmediato desde la copia local y Drive se consulta por
        detrás; solo se repinta si el contenido cambió. Antes cada apertura —también al volver
        atrás— esperaba la respuesta completa de Drive. No aplica al recargar la MISMA carpeta
@@ -9325,7 +9343,7 @@ const App = (() => {
     if (folder.id !== _browseFolderId) {
       let cachedPaint = await DB.getFolderCache(folder.id).catch(() => null);
       if (_stale()) return;
-      // v3.5.754: carpeta nunca abierta en este dispositivo → se pinta desde el índice local
+      // v3.5.755: carpeta nunca abierta en este dispositivo → se pinta desde el índice local
       if (!cachedPaint && typeof DriveIndex !== 'undefined' && DriveIndex.isReady()) {
         try { cachedPaint = DriveIndex.listFolder(folder.id); } catch (_) { cachedPaint = null; }
       }
@@ -9347,7 +9365,7 @@ const App = (() => {
       if (_stale()) return; // respuesta tardía — otra carpeta ya está abierta
       // Persist folder contents for offline use (fire-and-forget)
       DB.saveFolderCache(folder.id, result.folders, result.files).catch(() => {});
-      // v3.5.754: el listado fresco corrige el índice local (altas/bajas de esta carpeta)
+      // v3.5.755: el listado fresco corrige el índice local (altas/bajas de esta carpeta)
       try { if (typeof DriveIndex !== 'undefined') DriveIndex.reconcileFolder(folder.id, result.folders, result.files); } catch (_) {}
 
       if (_paintedSig !== null && _folderSig(result) === _paintedSig) {
@@ -9452,7 +9470,7 @@ const App = (() => {
     // search within Browse (search is a UI state on top of Browse, not a
     // separate view, so getCurrentView() still returns 'browse' during search).
     const fromSearch = !!(document.getElementById('search-input')?.value?.trim());
-    // v3.5.754: recordar la búsqueda para que "atrás" vuelva a los resultados
+    // v3.5.755: recordar la búsqueda para que "atrás" vuelva a los resultados
     _searchReturn = fromSearch
       ? { term: document.getElementById('search-input').value.trim(),
           scrollTop: document.getElementById('screen-browse')?.scrollTop ?? 0,
@@ -10013,7 +10031,7 @@ const App = (() => {
     const score = item => {
       const nm   = item.name || item.displayName || '';
       const base = _fuzzyScore(term, nm);
-      // v3.5.754: _idxPath = carpetas padre según el índice local (también vale para carpetas)
+      // v3.5.755: _idxPath = carpetas padre según el índice local (también vale para carpetas)
       const idxPath = item._idxPath || '';
       if (base >= 1 || (!idxPath && (!ctx || item.isFolder))) return base;
       const extra = [(ctx && !item.isFolder) ? _searchExtras(item, ctx) : '', idxPath].filter(Boolean).join(' ');
@@ -10067,7 +10085,7 @@ const App = (() => {
   // Last song results from a search — used by the "Play results" button
   let _lastSearchFiles = [];
 
-  // v3.5.754: caché de resultados de búsqueda en Drive (por término + raíz + "Aquí").
+  // v3.5.755: caché de resultados de búsqueda en Drive (por término + raíz + "Aquí").
   const _searchResCache   = new Map();          // key → { result, ts }
   const _SEARCH_CACHE_TTL = 10 * 60 * 1000;     // 10 min
   function _searchCacheKey(term, here) {
@@ -10077,7 +10095,7 @@ const App = (() => {
   /** Olvida los resultados guardados (tras cambios en Drive hechos desde la app). */
   function _invalidateSearchCache() { _searchResCache.clear(); }
 
-  // v3.5.754: volver de una carpeta abierta desde los resultados → a esos resultados.
+  // v3.5.755: volver de una carpeta abierta desde los resultados → a esos resultados.
   let _searchReturn = null;   // { term, scrollTop, folderId }
 
   /** Restaura la búsqueda guardada (término, resultados y posición). true si lo hizo. */
@@ -10250,7 +10268,7 @@ const App = (() => {
     }
 
     // ── Drive search branch ───────────────────────────────────
-    // v3.5.754: resultados recientes en memoria — repetir una búsqueda (o volver a ella
+    // v3.5.755: resultados recientes en memoria — repetir una búsqueda (o volver a ella
     // desde una carpeta) se pinta al instante, sin consultar Drive de nuevo.
     const _resKey = _searchCacheKey(term, searchHereActive);
     {
@@ -10327,7 +10345,7 @@ const App = (() => {
       // Prefetch covers (same pipeline as Browse)
       if (result.files?.length) {
         _prefetchAndApplyFolderCovers(null, result.files).catch(() => {});
-        // v3.5.754: el índice local puede devolver cientos de resultados al instante —
+        // v3.5.755: el índice local puede devolver cientos de resultados al instante —
         // el escaneo ligero (ID3) se limita a los primeros para no descargar de más.
         _softScanItems(result.files.slice(0, 120)).catch(() => {});
       }
@@ -10385,7 +10403,7 @@ const App = (() => {
   function _isInRootSubtreeMemo(startId) {
     if (!_rootFolderId || _rootFolderId === 'root') return Promise.resolve(true);
     if (!startId) return Promise.resolve(false);
-    // v3.5.754: con el índice local la pertenencia al root se resuelve sin DB ni red
+    // v3.5.755: con el índice local la pertenencia al root se resuelve sin DB ni red
     if (typeof DriveIndex !== 'undefined' && DriveIndex.isReady()) {
       const v = DriveIndex.isUnder(startId, _rootFolderId);
       if (v !== undefined) return Promise.resolve(v);
@@ -18176,7 +18194,7 @@ const App = (() => {
     // or explicitly clears the input.
     if (viewId === 'history') _loadHistory();
     if (viewId === 'settings') {
-      _updateDriveIndexUI();   // v3.5.754
+      _updateDriveIndexUI();   // v3.5.755
       // EQ is now a floating overlay — no longer built/reset on settings nav.
       // _loadCustomPresets keeps the saved-preset list up to date if new ones were added.
       _loadCustomPresets();
@@ -21007,7 +21025,7 @@ const App = (() => {
       }
     });
 
-    // v3.5.754: Ajustes › Biblioteca › Índice de búsqueda → Reconstruir
+    // v3.5.755: Ajustes › Biblioteca › Índice de búsqueda → Reconstruir
     document.getElementById('btn-drive-index-rebuild')?.addEventListener('click', () => {
       if (typeof DriveIndex === 'undefined') return;
       if (_isOffline || !Auth.isAuthenticated()) { UI.showToast(UI.t('toast_folder_offline'), 'warning'); return; }
@@ -21020,7 +21038,7 @@ const App = (() => {
       const currentFolder = _breadcrumb[_breadcrumb.length - 1];
       if (!currentFolder) return;
 
-      // v3.5.754: carpeta abierta desde resultados de búsqueda → volver a los resultados
+      // v3.5.755: carpeta abierta desde resultados de búsqueda → volver a los resultados
       if (_searchReturn && _searchReturn.folderId === currentFolder.id && _restoreSearchReturn()) return;
 
       // Already at root — nowhere to go up
