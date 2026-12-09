@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.772'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.773'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -3300,6 +3300,140 @@ const App = (() => {
     return pct;
   }
 
+  /**
+   * v3.5.773 — "crea una playlist Metallica con la cola" / "guarda la cola en la playlist X".
+   * name '' → nombre automático. addToExisting: si ya hay una playlist con ese nombre, se suman ahí
+   * (sin repetir); si no, se crea (con sufijo " (2)" si el nombre ya existe y no se pidió sumar).
+   * Devuelve { name, added, total, existed } o null si la cola está vacía.
+   */
+  async function _aiQueueToPlaylist(name, addToExisting = false) {
+    const items = (Player.getQueue().queue || []).filter(it => !it.isRadio && it.id);
+    if (!items.length) return null;
+    let base = String(name || '').replace(/^["'“”«»]+|["'“”«»]+$/g, '').trim().slice(0, 60);
+    if (!base) {
+      const d = new Date();
+      base = `${_aiL('Cola', 'Queue')} ${d.getDate()}/${d.getMonth() + 1}`;
+    }
+    if (base === base.toLowerCase()) base = base.charAt(0).toUpperCase() + base.slice(1);
+    const pls = await DB.getPlaylists().catch(() => []);
+    const k = x => _searchNorm(String(x || '')).trim();
+    const same = pls.find(p => k(p.name) === k(base));
+    if (same && addToExisting) {
+      const before = new Set(same.songIds || []);
+      await _bulkAddSongsToPlaylist(same.id, items);
+      _loadPlaylists(); Sync.push('playlists');
+      return { name: same.name, added: items.filter(it => !before.has(it.id)).length, total: items.length, existed: true };
+    }
+    const have = new Set(pls.map(p => p.name));
+    let n = base, i = 2;
+    while (have.has(n)) n = `${base} (${i++})`;
+    const pl = await DB.createPlaylist(n);
+    await _bulkAddSongsToPlaylist(pl.id, items);
+    _loadPlaylists(); Sync.push('playlists');
+    return { name: n, added: items.length, total: items.length, existed: false };
+  }
+  function _aiQueuePlMsg(r) {
+    if (!r) return _aiL('No hay canciones en la cola', 'There are no songs in the queue');
+    if (r.existed) return r.added
+      ? _aiL(`Agregué ${r.added} canciones de la cola a "${r.name}"${r.total > r.added ? ` (${r.total - r.added} ya estaban)` : ''}`, `Added ${r.added} queue songs to "${r.name}"${r.total > r.added ? ` (${r.total - r.added} were already there)` : ''}`)
+      : _aiL(`Todas las canciones de la cola ya estaban en "${r.name}"`, `All the queue songs were already in "${r.name}"`);
+    return _aiL(`Playlist "${r.name}" creada con ${r.added} canciones de la cola`, `Playlist "${r.name}" created with ${r.added} songs from the queue`);
+  }
+  /** Recupera del texto original (con mayúsculas/acentos) el tramo que normalizado da `normName`. */
+  function _aiRawSpan(raw, normName) {
+    const target = String(normName || '').trim();
+    if (!target) return '';
+    const words = String(raw || '').replace(/[¿?¡!,;:"“”«»]+/g, ' ').split(/\s+/).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      for (let j = i + 1; j <= words.length && j - i <= 12; j++) {
+        const seg = words.slice(i, j).join(' ');
+        if (_searchNorm(seg).replace(/[.]+$/, '').replace(/['’]/g, '').trim() === target) return seg.replace(/[.]+$/, '');
+      }
+    }
+    return target.replace(/(^|\s)\S/g, c => c.toUpperCase());
+  }
+
+  /**
+   * v3.5.773 — Álbum por nombre ("álbum Plástico de Los Calzones Rotos"). El álbum suele ser una
+   * carpeta: se busca en el índice (artista en la ruta suma puntos) y se toman sus audios en orden
+   * (también los de subcarpetas tipo "CD1/CD2"). Respaldo: metadatos escaneados (campo álbum).
+   * Devuelve { songs, label } o null.
+   */
+  async function _aiFindAlbum(albumName, artist) {
+    const alb = String(albumName || '').replace(/^(?:el |la )?(?:album|álbum|disco|cd|lp)\s+/i, '').trim();
+    if (!alb) return null;
+    const AUDIO_RE = /\.(mp3|m4a|flac|wav|ogg|opus|aac|wma)$/i;
+    const isAud = f => f && !f.isFolder && !isFolder(f.mimeType) && (AUDIO_RE.test(f.name || '') || /^audio\//.test(f.mimeType || ''));
+    const byName = (a, b) => (a.name || '').localeCompare(b.name || '', 'es', { numeric: true, sensitivity: 'base' });
+    const artistN = _searchNorm(artist || '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const artistWords = artistN.split(' ').filter(w => w.length >= 2 && !/^(los|las|el|la|the|de|y|and)$/.test(w));
+
+    // ── 1) Carpeta ──
+    const cand = new Map();
+    for (const q of [artist ? `${artist} ${alb}` : null, alb].filter(Boolean)) {
+      try {
+        const r = await _filterSearchToRoot(await Drive.searchFiles(q));
+        for (const f of (r.folders || [])) if (!cand.has(f.id)) cand.set(f.id, f);
+      } catch (_) {}
+    }
+    const scored = [];
+    for (const f of cand.values()) {
+      const base = _fuzzyScore(alb, f.name || '', false);
+      if (base < 0.6) continue;
+      const hay = _searchNorm(`${f.name || ''} ${f._idxPath || ''}`);
+      const artHit = artistWords.length ? artistWords.filter(w => hay.includes(w)).length / artistWords.length : 0;
+      // nombre exacto del álbum (sin año/artista alrededor) un poco mejor que solo contenerlo
+      const exact = _searchNorm(f.name || '').replace(/[^a-z0-9ñ]+/g, '') === _searchNorm(alb).replace(/[^a-z0-9ñ]+/g, '') ? 0.1 : 0;
+      scored.push({ f, sc: base + artHit * 0.8 + exact });
+    }
+    scored.sort((a, b) => b.sc - a.sc);
+    for (const { f } of scored.slice(0, 6)) {
+      try {
+        const c = await _listFolderFast(f.id);
+        let songs = (c.files || []).filter(isAud).sort(byName);
+        if (!songs.length && (c.folders || []).length && c.folders.length <= 6) {
+          for (const sub of c.folders.slice().sort(byName)) {
+            const cc = await _listFolderFast(sub.id).catch(() => null);
+            songs.push(...((cc?.files) || []).filter(isAud).sort(byName));
+          }
+        }
+        if (songs.length) return { songs, label: f.name || alb };
+      } catch (_) {}
+    }
+
+    // ── 2) Metadatos (álbum etiquetado en los archivos ya escaneados) ──
+    try {
+      const ctx = await _getSearchCtx();
+      const albN = _searchNorm(alb).trim();
+      const hits = [];
+      for (const mm of ctx.byId.values()) {
+        if (!mm?.id || !mm.album) continue;
+        const nm = mm.name || mm.displayName || '';
+        if (!(AUDIO_RE.test(nm) || /^audio\//.test(mm.mimeType || ''))) continue;
+        const a = _searchNorm(mm.album).trim();
+        if (!(a === albN || _fuzzyScore(alb, mm.album, false) >= 0.85)) continue;
+        if (artistWords.length) {
+          const ar = _searchNorm(`${mm.albumArtist || ''} ${mm.artist || ''}`);
+          if (!artistWords.some(w => ar.includes(w))) continue;
+        }
+        hits.push(mm);
+      }
+      if (hits.length) {
+        hits.sort((x, y) => (x.folderId || '').localeCompare(y.folderId || '') || (x.name || '').localeCompare(y.name || '', 'es', { numeric: true }));
+        return {
+          label: hits[0].album || alb,
+          songs: hits.map(mm => ({
+            id: mm.id, name: mm.name || mm.displayName, displayName: mm.displayName || mm.name,
+            mimeType: mm.mimeType || 'audio/mpeg', parents: mm.folderId ? [mm.folderId] : [],
+            thumbnailUrl: mm.thumbnailUrl || null, isFolder: false, isAudio: true, isPlayable: true,
+            size: mm.size || 0, durationMs: (mm.durationSec || 0) * 1000, appProperties: null,
+          })),
+        };
+      }
+    } catch (_) {}
+    return null;
+  }
+
   async function _aiSaveQueueAsPlaylist(nameHint) {
     const items = (Player.getQueue().queue || []).filter(it => !it.isRadio);
     if (!items.length) { UI.showToast(_aiL('No hay canciones en el queue', 'There are no songs in the queue'), 'error'); return; }
@@ -3516,6 +3650,38 @@ const App = (() => {
       return done(_aiL(`${same.length} canciones del mismo álbum a continuación`, `${same.length} songs from the same album up next`), true);
     }
 
+    // ── v3.5.773: playlist a partir de la cola ("crea una playlist Metallica con la cola") ──
+    {
+      const VB = '(?:crea|creame|crear|haz|hazme|hacer|arma|armame|armar|genera|generame|generar|construye|construyeme|construir|forma|formar|monta|guarda|guardame|guardar|salva|salvar)';
+      const PL = '(?:playlist|play list|lista(?: de reproduccion)?)';
+      const QQ = '(?:cola|queue|fila)';
+      const FR = '(?:con|de|desde|a partir de|usando|basada en|segun)';
+      const WH = '(?:(?:todas |todos )?(?:las |los )?(?:canciones|items|temas|elementos|cosas|pistas|songs)(?: que (?:hay|estan|tengo))? |(?:todo )?lo que (?:hay|esta|tengo) |todo )?';
+      const OQ = `(?:(?:en|de|del|de la|en la|en el) )?(?:la |el |mi )?${QQ}(?: actual)?`;
+      const NM = '(?: (?:llamada|llamala|que se llame|con el nombre(?: de)?|con nombre|de nombre|nombre|y llamala|y ponle|ponle))?';
+      const ART = '(?: (?:una|la|mi|me|un))?(?: nueva)?';
+      const pats = [
+        [new RegExp(`^${VB}${ART} ${PL}(?: nueva)? ${FR} ${WH}${OQ}${NM}(?: (.+))?$`), false],
+        [new RegExp(`^${VB}${ART} ${PL}(?: nueva)?${NM} (.+?) ${FR} ${WH}${OQ}$`), false],
+        [new RegExp(`^(?:guarda|guardar|guardame|salva|salvar|convierte|convertir|pasa|pasar|vuelve|exporta|haz)(?: (?:toda|todo))? (?:la |el |mi )?${QQ}(?: actual)? (?:como|en una|a una|en playlist)${ART} ${PL}?(?: nueva)?${NM}(?: (.+))?$`), false],
+        [new RegExp(`^(?:agrega|agregar|anade|anadir|mete|meter|pasa|pasar|guarda|guardar|copia|copiar|suma|sumar)(?: (?:toda|todo))? (?:la |el |mi )?${QQ}(?: actual)? (?:a|en|al)(?: la| mi| el)? ${PL} (.+)$`), true],
+        [/^(?:create|make|build|save)(?: me)?(?: a| the)?(?: new)? playlist (?:from|with|using) (?:the |my )?(?:songs |tracks |items )?(?:in |from |of )?(?:the |my )?queue(?: (?:called|named))?(?: (.+))?$/, false],
+        [/^(?:create|make|build|save)(?: me)?(?: a| the)?(?: new)? playlist(?: called| named)? (.+?) (?:from|with|using) (?:the |my )?(?:songs |tracks |items )?(?:in |from |of )?(?:the |my )?queue$/, false],
+        [/^(?:save|turn|convert)(?: the| my)? queue (?:as|into|to)(?: a| the| my)?(?: new)? playlist(?: (?:called|named))?(?: (.+))?$/, false],
+        [/^(?:add|put|save|copy)(?: the| my)? queue (?:to|into)(?: the| my)? playlist (.+)$/, true],
+      ];
+      for (const [re, addEx] of pats) {
+        const mm = q.match(re);
+        if (!mm) continue;
+        let nmN = String(mm[1] || '').trim().replace(/^(?:de |del |llamada |que se llame |called |named )/, '').trim();
+        if (/^(?:nueva|new|playlist|lista)$/.test(nmN)) nmN = '';
+        const name = nmN ? _aiRawSpan(query, nmN) : '';
+        const r = await _aiQueueToPlaylist(name, addEx);
+        if (!r) { _aiBotForce('sad', 2000); setStatus(`✦ ${_aiQueuePlMsg(null)}`, 'empty'); return true; }
+        return done(_aiQueuePlMsg(r), true);
+      }
+    }
+
     // ── Favoritos / playlist con la canción actual ──
     if (/^((?:agrega|guarda|anade|marca)(?: esta| esto| esta cancion)? (?:a|en|como) (?:mis )?(?:favoritas?|favoritos|me gusta)|me gusta(?: esta)?(?: cancion)?|dale (?:like|corazon))$/.test(q)) {
       if (!track || track.isRadio) return noTrack();
@@ -3677,6 +3843,15 @@ const App = (() => {
         { q: query.trim().slice(0, 200), t: Date.now(), r: { intent, terms: terms.slice(0, 6), exclude: exclude.slice(0, 4), track, folderName } },
       ].slice(-_AI_HISTORY_MAX);
 
+      // v3.5.773 — "queue_playlist": guardar la cola actual como playlist (folderName = nombre)
+      if (intent === 'queue_playlist') {
+        const r = await _aiQueueToPlaylist(folderName || '', false);
+        if (inputEl && r) inputEl.value = '';
+        _aiBotForce(r ? 'happy' : 'sad', 2600);
+        setStatus(`✦ ${_aiQueuePlMsg(r)}`, r ? 'found' : 'empty');
+        return;
+      }
+
       // Intent "station" (v3.5.696): emisora de radio por nombre/frecuencia/género
       if (intent === 'station') {
         const ok = await _aiTryStation((terms || []).join(' ') || query, statusEl, setStatus, inputEl);
@@ -3697,6 +3872,7 @@ const App = (() => {
       }
 
       let songs = [];
+      let _albumLabel = '';
 
       // Búsqueda normal por términos sueltos (Drive) — factorizada para
       // reusarla también como respaldo del intent "folder" cuando no se
@@ -3764,6 +3940,15 @@ const App = (() => {
         // No se encontró la carpeta (o estaba vacía) → respaldo: buscador
         // normal por términos sueltos, para no dejar al usuario sin nada.
         if (!songs.length) songs = await _aiSearchDriveTerms(terms);
+      } else if (intent === 'album' && folderName && folderName.trim()) {
+        // ── v3.5.773: álbum por nombre (carpeta del álbum, en orden; respaldo: metadatos) ──
+        const alb = await _aiFindAlbum(folderName.trim(), (terms || [])[0] || '');
+        if (alb) { songs = alb.songs; _albumLabel = alb.label; }
+        if (!songs.length) {
+          _aiBotForce('sad', 2600);
+          setStatus(_aiL(`✦ No encontré el álbum "${folderName.trim()}"${terms?.[0] ? ' de ' + terms[0] : ''} en tu biblioteca`, `✦ I couldn’t find the album "${folderName.trim()}"${terms?.[0] ? ' by ' + terms[0] : ''} in your library`), 'empty');
+          return;
+        }
       } else {
         // ── Google Drive (búsqueda normal por términos) ──────
         songs = await _aiSearchDriveTerms(terms);
@@ -3866,8 +4051,8 @@ const App = (() => {
       }
       const restSongs = pinnedSong ? songs.filter(s => s !== pinnedSong) : songs;
 
-      // Shuffle (del resto, si hay una fijada)
-      let shuffled = restSongs.slice().sort(() => Math.random() - 0.5);
+      // Shuffle (del resto, si hay una fijada). Un álbum se respeta en su orden.
+      let shuffled = intent === 'album' ? restSongs.slice() : restSongs.slice().sort(() => Math.random() - 0.5);
       songs = pinnedSong ? [pinnedSong, ...shuffled] : shuffled;
 
       // Si el usuario pidió una cantidad exacta ("pon 5 canciones de X"), recortar
@@ -3906,7 +4091,7 @@ const App = (() => {
       }
 
       if (inputEl) inputEl.value = '';
-      setStatus(`✦ ${explanation} · ${songs.length} ${_aiL('canciones', 'songs')}${_verifyDropped ? _aiL(` (descarté ${_verifyDropped} de otros artistas)`, ` (skipped ${_verifyDropped} by other artists)`) : ''}`, 'found');
+      setStatus(`✦ ${_albumLabel ? _aiL('Álbum', 'Album') + ' "' + _albumLabel + '"' : explanation} · ${songs.length} ${_aiL('canciones', 'songs')}${_verifyDropped ? _aiL(` (descarté ${_verifyDropped} de otros artistas)`, ` (skipped ${_verifyDropped} by other artists)`) : ''}`, 'found');
       _aiBotForce('happy', 2600);
       const _chips3 = _aiShowChips('music', query.trim(), explanation);
       setTimeout(() => document.getElementById('ai-search-panel')?.classList.remove('open'), _chips3 ? 12000 : 2000);
