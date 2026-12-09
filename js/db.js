@@ -167,6 +167,42 @@ const DB = (() => {
     _metaChanged(tx);
     return tx;
   }
+
+  /* v3.5.757: escritura de UN registro sin tirar la caché. setMeta es la escritura más
+     frecuente (escaneo ligero, portadas, cada canción que suena) y antes invalidaba la
+     caché completa: la siguiente pantalla volvía a leer las ~70 mil filas. Ahora, al
+     confirmarse la transacción, se reemplaza solo ese registro dentro de la caché.
+     Si hay una lectura completa en curso se descarta su resultado (como antes). */
+  let _metaIdx = null, _metaIdxFor = null;   // id → posición en _metaCache
+  function _metaWriteThrough(tx, recs) {
+    if (!Array.isArray(recs)) recs = [recs];
+    if (_metaLoad) _metaVer++;               // lectura en vuelo: no cachear un resultado quizá viejo
+    const cacheAtOpen = _metaCache;
+    const done = () => {
+      try {
+        if (_metaCache && _metaCache === cacheAtOpen) {
+          if (_metaIdxFor !== _metaCache) {
+            _metaIdx = new Map();
+            for (let i = 0; i < _metaCache.length; i++) _metaIdx.set(_metaCache[i].id, i);
+            _metaIdxFor = _metaCache;
+          }
+          for (const rec of recs) {
+            if (!rec?.id) continue;
+            const i = _metaIdx.get(rec.id);
+            if (i === undefined) { _metaIdx.set(rec.id, _metaCache.length); _metaCache.push(rec); }
+            else _metaCache[i] = rec;
+          }
+        } else if (_metaCache) {
+          _metaInvalidate();                 // la caché cambió de mano mientras se escribía
+        }
+      } catch (_) { _metaInvalidate(); }
+      try { _metaBC?.postMessage(1); } catch (_) {}
+    };
+    try {
+      tx.addEventListener('complete', done);
+      tx.addEventListener('abort', () => _metaInvalidate());
+    } catch (_) { _metaInvalidate(); }
+  }
   function _loadAllMetaRaw() {
     if (_metaCache) return Promise.resolve(_metaCache);
     if (_metaLoad && _metaLoadVer === _metaVer) return _metaLoad;
@@ -370,7 +406,9 @@ const DB = (() => {
    * @param {Object} meta
    */
   async function setMeta(fileId, meta) {
-    const store   = _tx('metadata', 'readwrite');
+    if (!_db) throw new Error('[DB] Database not open. Call DB.open() first.');
+    const tx      = _db.transaction('metadata', 'readwrite');
+    const store   = tx.objectStore('metadata');
     const existing = await _promisify(store.get(fileId)) || { id: fileId, playCount: 0, starred: false };
     // Strip null/undefined values so we never overwrite valid existing data with empty values.
     // Callers often pass optional fields that may be absent — merging them as-is would clear
@@ -385,7 +423,16 @@ const DB = (() => {
     for (const k of ['thumbnailUrl', 'coverUrl']) {
       if (typeof cleanMeta[k] === 'string' && cleanMeta[k].startsWith('blob:')) delete cleanMeta[k];
     }
-    return _promisify(store.put({ ...existing, ...cleanMeta, id: fileId }));
+    const rec = { ...existing, ...cleanMeta, id: fileId };
+    _metaWriteThrough(tx, rec);
+    store.put(rec);
+    // Resuelve al CONFIRMARSE la transacción (la caché ya quedó actualizada): quien lea
+    // justo después de `await setMeta()` ve el dato nuevo, venga de la caché o de IndexedDB.
+    return new Promise((resolve, reject) => {
+      tx.addEventListener('complete', () => resolve(fileId));
+      tx.addEventListener('error',    () => reject(tx.error));
+      tx.addEventListener('abort',    () => reject(tx.error));
+    });
   }
 
   /**
@@ -462,9 +509,11 @@ const DB = (() => {
    * records — preventing the remote value from being re-upserted as if it were new.
    */
   async function getAllPlaycounts() {
-    const store   = _tx('metadata');
-    const entries = await _promisify(store.getAll());
-    return entries.filter(e => e.playCount > 0 || e.hiddenFromTopPlayed);
+    // v3.5.757: usa la caché en memoria. Antes leía la tabla completa de IndexedDB en cada
+    // sincronización (tras cada canción / carpeta abierta) y, mientras esa lectura corría,
+    // cualquier otra consulta a la metadata (abrir una carpeta, pintar portadas) esperaba.
+    const entries = await _loadAllMetaRaw();
+    return entries.filter(e => e.playCount > 0 || e.hiddenFromTopPlayed).map(e => ({ ...e }));
   }
 
   /* ── State (key-value) ──────────────────────────────────── */
@@ -650,7 +699,15 @@ const DB = (() => {
   async function bulkWriteMeta(records) {
     if (!_db || !records?.length) return;
     await new Promise((resolve, reject) => {
-      const tx    = _metaTxRW();
+      // v3.5.757: lotes chicos (el escaneo ligero escribe de a UNA canción) actualizan la
+      // caché en memoria en vez de tirarla; los lotes grandes la invalidan como antes.
+      let tx;
+      if (records.length <= 200) {
+        tx = _db.transaction('metadata', 'readwrite');
+        _metaWriteThrough(tx, records.filter(r => r?.id).map(r => ({ ...r })));
+      } else {
+        tx = _metaTxRW();
+      }
       const store = tx.objectStore('metadata');
       tx.oncomplete = resolve;
       tx.onerror    = () => reject(tx.error);
@@ -1418,11 +1475,16 @@ const DB = (() => {
     let changed = 0;
 
     await new Promise((resolve, reject) => {
-      const tx    = _metaTxRW();
+      // v3.5.757: esta función corre en CADA apertura de carpeta y casi nunca cambia nada.
+      // Antes abría la transacción invalidando la caché de metadata siempre — la siguiente
+      // pantalla releía las ~70 mil filas. Ahora la caché solo se invalida si hubo cambios.
+      const tx    = _db.transaction('metadata', 'readwrite');
       const store = tx.objectStore('metadata');
-      tx.oncomplete = resolve;
-      tx.onerror    = () => reject(tx.error);
-      tx.onabort    = () => reject(tx.error);
+      if (_metaLoad) _metaVer++;   // lectura completa en vuelo: su resultado no se cachea
+      const _fin = () => { if (changed > 0) { _metaInvalidate(); try { _metaBC?.postMessage(1); } catch (_) {} } };
+      tx.oncomplete = () => { _fin(); resolve(); };
+      tx.onerror    = () => { _metaInvalidate(); reject(tx.error); };
+      tx.onabort    = () => { _metaInvalidate(); reject(tx.error); };
 
       // Case A: records DB thinks belong here but Drive doesn't list → clear folderId
       const req = store.index('folderId').getAll(IDBKeyRange.only(folderId));

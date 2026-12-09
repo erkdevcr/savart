@@ -416,7 +416,7 @@ const UI = (() => {
       scan_no_folders:      'Sin carpetas para mostrar aún.',
       scan_none_complete:   'Ninguna carpeta completamente etiquetada aún.',
       scan_none_skipped:    'Ninguna carpeta saltada aún.',
-      nav_scan:             'Escanear y editar',
+      nav_scan:             'Escanear Editar',
       ds_open_folder_btn:   'Abrir carpeta',
       ds_change_folder_btn: 'Cambiar carpeta',
       ds_no_songs:          'No se encontraron canciones para este álbum',
