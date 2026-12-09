@@ -9868,3 +9868,9 @@ html[data-skin="aura"] .lib-detail-entity {
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.14);
 }
 html[data-skin="aura"] .lib-detail-entity .entity-bg-blur { opacity: 0.42; }
+
+/* v3.5.768: escritorio — las filas de Examinar (carpeta y resultados de búsqueda) con margen a los lados:
+   el panel de vidrio queda alineado con el buscador en vez de casi tocar los bordes de la columna */
+@media (min-width: 768px) {
+  html[data-skin="aura"] #screen-browse :is(.item-list, #search-results) { padding-left: 6px; padding-right: 6px; }
+}
