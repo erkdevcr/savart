@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.768'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.769'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -7716,6 +7716,16 @@ const App = (() => {
           // fallaba el onerror y dejaba placeholder.
           const _existingUrl = _isStableCoverUrl(existing?.thumbnailUrl) && existing.thumbnailUrl !== 'id3'
             ? existing.thumbnailUrl : null;
+          // v3.5.769: portada ya leída en esta sesión (p. ej. la canción que sonó) → pintarla ya,
+          // como hace Historial, sin esperar la descarga.
+          if (!_existingUrl && !existing?.coverBlob && typeof Meta !== 'undefined') {
+            const _mem = Meta.getCached(item.id);
+            if (_mem?.coverUrl?.startsWith('blob:')) {
+              _updateHomeCardThumbnail(item.id, _mem.coverUrl, true);
+              _updateTopListThumb(item.id, _mem.coverUrl, true);
+              _updatePinnedItemCover(item.id, _mem.coverUrl, true);
+            }
+          }
           if (_existingUrl) {
             _updateHomeCardThumbnail(item.id, _existingUrl, false);
             _updateTopListThumb(item.id, _existingUrl, false);
@@ -7788,7 +7798,12 @@ const App = (() => {
             patch.artistInferred = !meta.artist;
             patch.album          = meta.album  || null;
             patch.year           = meta.year   || null;
-            patch.coverBlob      = meta.coverBlob || null;
+            // v3.5.769: si la lectura parcial (cabeza del archivo) NO encontró portada, se conserva
+            // la que ya estaba guardada (p. ej. la que sacó la lectura del archivo completo al
+            // reproducirlo). Antes se borraba: Historial la seguía mostrando desde la memoria de la
+            // sesión, pero Inicio quedaba sin portada (y desde la sesión siguiente, también Historial).
+            // Mismo criterio que ya usaba el escaneo ligero de Examinar (_softScanFolder).
+            patch.coverBlob      = meta.coverBlob || existing?.coverBlob || null;
             if (meta.coverBlob) {
               if (_existingUrl) {
                 // External URL already in DB (Last.fm / AudD / etc.) — it wins over ID3.
@@ -7816,7 +7831,8 @@ const App = (() => {
           // estaba invertido y encima se etiquetaba la externa como 'id3',
           // congelando cada superficie con la portada que le tocara primero.
           const _id3Url  = meta?.coverUrl
-            || (meta?.coverBlob ? Meta.injectCover(item.id, meta.coverBlob) : null);
+            || (meta?.coverBlob ? Meta.injectCover(item.id, meta.coverBlob) : null)
+            || (patch.coverBlob ? Meta.injectCover(item.id, patch.coverBlob) : null);   // v3.5.769: la conservada
           const coverUrl = _id3Url || _existingUrl || null;
           const _isId3   = !!_id3Url;
 
@@ -15030,11 +15046,28 @@ const App = (() => {
 
           // Use cached blob (from prior play) or fetch just the first 256 KB
           let blob = await DB.getCachedBlob(file.id).catch(() => null);
+          const _fullFile = !!blob;
           if (!blob) blob = await Drive.downloadFileHead(file.id, 1024 * 1024).catch(() => null);
 
           if (!blob) {
             if (inBrowse()) UI.updateBrowseSongMeta(file.id, existing?.artist || null, existing?.album || null, null);
             continue;
+          }
+          // v3.5.769: si la etiqueta ID3 es más grande que lo descargado, la portada queda cortada y
+          // no se encuentra (solo aparecía al reproducir la canción entera). Se baja la etiqueta
+          // completa — mismo control que ya hacía el escaneo de Inicio.
+          if (!_fullFile && blob.size >= 10) {
+            try {
+              const hdr = new Uint8Array(await blob.slice(0, 10).arrayBuffer());
+              if (hdr[0] === 0x49 && hdr[1] === 0x44 && hdr[2] === 0x33) {
+                const tagSize = ((hdr[6] & 0x7f) << 21) | ((hdr[7] & 0x7f) << 14) | ((hdr[8] & 0x7f) << 7) | (hdr[9] & 0x7f);
+                const needed  = 10 + tagSize + ((hdr[5] & 0x10) ? 10 : 0);
+                if (needed > blob.size) {
+                  const bigger = await Drive.downloadFileHead(file.id, needed + 1024).catch(() => null);
+                  if (bigger) blob = bigger;
+                }
+              }
+            } catch (_) {}
           }
 
           const parsed = await Meta.parse(file.id, blob).catch(() => null);
