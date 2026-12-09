@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.769'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.771'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -5622,6 +5622,73 @@ const App = (() => {
    * @param {string} folderId
    * @returns {Promise<string|null>}
    */
+  /* ── v3.5.771: portada de carpeta guardada como imagen local ──────────────────
+     Para MP3 sin portada incrustada (p. ej. discos viejos que solo traen la imagen suelta en la
+     carpeta: "00-…-2001.jpg"). Antes esa imagen se mostraba con el enlace temporal de Drive solo
+     mientras sonaba la canción (Historial la mostraba en esa sesión; Inicio y Examinar no). Ahora
+     se descarga una vez por carpeta, se achica (≤ 600 px) y se guarda en el dispositivo; las
+     canciones de la carpeta que no tienen portada propia la usan como su portada (coverBlob). */
+  const _folderCoverBlobP = new Map();   // folderId → Promise<Blob|null>
+  function _folderCoverBlob(folderId) {
+    if (!folderId) return Promise.resolve(null);
+    let p = _folderCoverBlobP.get(folderId);
+    if (p) return p;
+    p = (async () => {
+      try {
+        const st = await DB.getState('folderCover:' + folderId).catch(() => null);
+        if (st?.blob) return st.blob;
+        if (st?.none && Date.now() - (st.at || 0) < 7 * 24 * 3600 * 1000) return null;   // sin imagen (revisado hace < 7 días)
+        if (typeof Drive === 'undefined' || !Auth.isAuthenticated()) return null;
+        const img = await Drive.findCoverImage(folderId).catch(() => null);
+        if (!img) { DB.setState('folderCover:' + folderId, { none: true, at: Date.now() }).catch(() => {}); return null; }
+        const raw = await Drive.downloadFile(img.id);
+        const blob = await _shrinkImage(raw, 600).catch(() => raw);
+        if (blob) DB.setState('folderCover:' + folderId, { blob, name: img.name || '', at: Date.now() }).catch(() => {});
+        return blob || null;
+      } catch (e) {
+        _folderCoverBlobP.delete(folderId);   // error de red → reintentar más tarde
+        return null;
+      }
+    })();
+    _folderCoverBlobP.set(folderId, p);
+    return p;
+  }
+
+  /** Achica una imagen a `max` px de lado (JPEG); si ya es chica la devuelve tal cual. */
+  async function _shrinkImage(blob, max = 600) {
+    if (!blob || typeof createImageBitmap === 'undefined') return blob;
+    const bmp = await createImageBitmap(blob);
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (k >= 1 && blob.size < 300 * 1024) { bmp.close?.(); return blob; }
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    const out = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86));
+    return out || blob;
+  }
+
+  /** ID3v1 (128 bytes al final). Devuelve { title, artist, album, year, albumTruncated } o null. */
+  async function _readId3v1(fileId, size = 0) {
+    if (typeof Drive === 'undefined' || typeof Meta === 'undefined' || !Meta.parseId3v1) return null;
+    try {
+      const tail = await Drive.downloadFileTail(fileId, 128, parseInt(size || 0, 10) || 0);
+      return await Meta.parseId3v1(tail);
+    } catch (_) { return null; }
+  }
+
+  /** Parche "solo rellenar" con datos de ID3v1 (no pisa lo que ya hay, salvo nombres sacados del archivo). */
+  function _id3v1Patch(v1, existing, fileName) {
+    const patch = {};
+    if (!v1) return patch;
+    const fromFile = !existing?.displayName || existing.displayName === cleanTitle(fileName || existing?.name || '');
+    if (v1.title && fromFile) patch.displayName = v1.title;
+    if (v1.artist && (!existing?.artist || existing?.artistInferred)) { patch.artist = v1.artist; patch.artistInferred = false; }
+    if (v1.album && !existing?.album) patch.album = v1.album;
+    if (v1.year && !existing?.year) patch.year = v1.year;
+    return patch;
+  }
+
   async function _getFolderCover(folderId) {
     if (_folderCoverCache.has(folderId)) return _folderCoverCache.get(folderId);
 
@@ -7792,7 +7859,24 @@ const App = (() => {
           // glitch after download, etc.) — in that case we do NOT wipe existing data,
           // only stamp softScannedAt so we don't retry endlessly.
           const patch = { softScannedAt: Date.now() };
-          if (meta !== null) {
+          // v3.5.770: si en la cabeza del archivo NO se encontró ninguna etiqueta (ni título, ni
+          // artista, ni álbum, ni portada), no se borra lo que ya había: antes el nombre limpio y
+          // el álbum (sacados de la carpeta o del reproductor) se reemplazaban por vacío y la
+          // tarjeta pasaba a mostrar el nombre crudo del archivo ("03-burrel-mi_suegr…").
+          const _tagFound = !!(meta && (meta.title || meta.artist || meta.album || meta.year || meta.coverBlob || meta.coverUrl));
+          const _itemFolder = existing?.folderId || item.folderId || item.parents?.[0] || null;
+          let _v1Patch = {};
+          if (meta !== null && !_tagFound) {
+            // v3.5.771: MP3 viejos — etiqueta ID3v1 al final del archivo (solo rellena, no pisa)
+            const v1 = await _readId3v1(item.id, existing?.size || item.size);
+            _v1Patch = _id3v1Patch(v1, existing, item.name || existing?.name);
+            Object.assign(patch, _v1Patch, { v1Tried: true });
+            if (!existing?.coverBlob && !_existingUrl && !existing?.manualAt) {
+              const fc = await _folderCoverBlob(_itemFolder);   // imagen de la carpeta
+              if (fc) { patch.coverBlob = fc; patch.coverFromFolder = true; }
+            }
+          }
+          if (meta !== null && _tagFound) {
             patch.displayName    = meta.title  || null;
             patch.artist         = meta.artist || null;
             patch.artistInferred = !meta.artist;
@@ -7804,6 +7888,10 @@ const App = (() => {
             // sesión, pero Inicio quedaba sin portada (y desde la sesión siguiente, también Historial).
             // Mismo criterio que ya usaba el escaneo ligero de Examinar (_softScanFolder).
             patch.coverBlob      = meta.coverBlob || existing?.coverBlob || null;
+            if (!patch.coverBlob && !_existingUrl && !existing?.manualAt) {
+              const fc = await _folderCoverBlob(_itemFolder);   // v3.5.771: imagen de la carpeta
+              if (fc) { patch.coverBlob = fc; patch.coverFromFolder = true; }
+            }
             if (meta.coverBlob) {
               if (_existingUrl) {
                 // External URL already in DB (Last.fm / AudD / etc.) — it wins over ID3.
@@ -7844,10 +7932,12 @@ const App = (() => {
             _updateRowThumbnail(item.id, coverUrl, _isId3);
             Player.patchQueueItem?.(item.id, { thumbnailUrl: coverUrl });
           }
-          if (meta?.title) {
-            _updateHomeCardName(item.id, meta.title);
-            _updateTopListName(item.id, meta.title);
+          const _newTitle = (_tagFound ? meta?.title : null) || _v1Patch.displayName || null;
+          if (_newTitle) {
+            _updateHomeCardName(item.id, _newTitle);
+            _updateTopListName(item.id, _newTitle);
           }
+          if (_v1Patch.artist || _v1Patch.album) _liveMetaUpdate([item.id], { ..._v1Patch });
 
           // Live-update text in any open detail panel (library / browse)
           if (meta !== null) {
@@ -14994,6 +15084,42 @@ const App = (() => {
         }
       }
 
+      // v3.5.771: canciones YA escaneadas antes que quedaron sin portada / sin datos (MP3 viejos sin
+      // ID3v2): ponerles la imagen de la carpeta y leer su ID3v1 (128 bytes), sin bajar el audio.
+      {
+        const candIds = new Set(candidates.map(f => f.id));
+        const back = files.filter(f => {
+          if (candIds.has(f.id)) return false;
+          const m = existingMap.get(f.id);
+          if (!m || !m.softScannedAt || m.manualAt || m.rescannedAt) return false;
+          const noCover = !m.coverBlob && !_isStableCoverUrl(m.thumbnailUrl);
+          const noV1    = !m.v1Tried && !m.artist;
+          return noCover || noV1;
+        });
+        for (const file of back) {
+          try {
+            const m = await DB.getMeta(file.id).catch(() => null) || existingMap.get(file.id);
+            if (!m || m.manualAt || m.rescannedAt) continue;
+            const patch = {};
+            if (!m.v1Tried && !m.artist) {
+              const v1 = await _readId3v1(file.id, file.size);
+              Object.assign(patch, _id3v1Patch(v1, m, file.name), { v1Tried: true });
+            }
+            let fc = null;
+            if (!m.coverBlob && !_isStableCoverUrl(m.thumbnailUrl)) {
+              fc = await _folderCoverBlob(folderId);
+              if (fc) { patch.coverBlob = fc; patch.coverFromFolder = true; }
+            }
+            if (!Object.keys(patch).length) continue;
+            await DB.bulkWriteMeta([{ ...m, id: file.id, ...patch }]);
+            if (_browseFolderId === folderId) {
+              if (patch.displayName || patch.artist || patch.album) UI.updateBrowseSongMeta(file.id, patch.artist || m.artist || null, patch.album || m.album || null, patch.displayName || m.displayName || null);
+              if (fc) { const u = Meta.injectCover(file.id, fc); if (u) _updateRowThumbnail(file.id, u, true); }
+            }
+          } catch (_) {}
+        }
+      }
+
       if (candidates.length === 0) return;
 
       console.log(`[SoftScan] ${folderId}: scanning ${candidates.length} candidates`);
@@ -15076,6 +15202,29 @@ const App = (() => {
             if (inBrowse()) UI.updateBrowseSongMeta(file.id, existing?.artist || null, existing?.album || null, null);
             continue;
           }
+          // v3.5.770: sin ninguna etiqueta legible → no borrar nombre/álbum/portada existentes;
+          // solo se marca como escaneada para no volver a descargarla.
+          if (!(parsed.title || parsed.artist || parsed.album || parsed.year || parsed.coverBlob || parsed.coverUrl)) {
+            const _vol = u => !!u && u !== 'id3' && !u.startsWith('blob:') && !_isStableCoverUrl(u);
+            // v3.5.771: MP3 viejos traen la etiqueta ID3v1 al final (128 bytes) — rellenar con eso
+            const v1 = await _readId3v1(file.id, file.size);
+            const p1 = { ..._id3v1Patch(v1, existing, file.name), v1Tried: true };
+            // …y la imagen suelta de la carpeta como portada, si la canción no tiene ninguna
+            let fcBlob = null;
+            if (!existing?.coverBlob && !_isStableCoverUrl(existing?.thumbnailUrl) && !existing?.manualAt) {
+              fcBlob = await _folderCoverBlob(folderId);
+            }
+            await DB.bulkWriteMeta([{ ...(existing || {}), id: file.id, softScannedAt: Date.now(),
+              ...(_vol(existing?.thumbnailUrl) ? { thumbnailUrl: null } : {}),
+              ...(_vol(existing?.coverUrl)     ? { coverUrl: null }     : {}),
+              ...p1,
+              ...(fcBlob ? { coverBlob: fcBlob, coverFromFolder: true } : {}) }]).catch(() => {});
+            if (inBrowse()) {
+              UI.updateBrowseSongMeta(file.id, p1.artist || existing?.artist || null, p1.album || existing?.album || null, p1.displayName || existing?.displayName || null);
+              if (fcBlob) { const u = Meta.injectCover(file.id, fcBlob); if (u) _updateRowThumbnail(file.id, u, true); }
+            }
+            continue;
+          }
 
           // Full ID3 reset: replace ALL metadata with what the ID3 tag says.
           // null = "not in ID3" and MUST overwrite stale inferred values, external URLs, etc.
@@ -15098,7 +15247,13 @@ const App = (() => {
           //      the file does have a cover. Falling back to existing.coverBlob prevents
           //      incorrectly clearing a valid blob that was saved in a prior session.
           //   3. null — file genuinely has no embedded cover (or was never fully parsed)
-          const coverBlobToUse = parsed.coverBlob ?? existing?.coverBlob ?? null;
+          let coverBlobToUse = parsed.coverBlob ?? existing?.coverBlob ?? null;
+          // v3.5.771: sin portada incrustada → imagen de la carpeta (si hay)
+          let _fromFolder = false;
+          if (!coverBlobToUse && !_isStableCoverUrl(existing?.thumbnailUrl)) {
+            const fc = await _folderCoverBlob(folderId);
+            if (fc) { coverBlobToUse = fc; _fromFolder = true; }
+          }
 
           const patch = {
             softScannedAt:  Date.now(),
@@ -15108,8 +15263,9 @@ const App = (() => {
             album:          parsed.album  || null,
             year:           parsed.year   || null,
             coverBlob:      coverBlobToUse,
-            thumbnailUrl:   coverBlobToUse ? 'id3' : null,
+            thumbnailUrl:   coverBlobToUse ? (_fromFolder ? null : 'id3') : null,
             coverUrl:       null,
+            ...(_fromFolder ? { coverFromFolder: true } : {}),
           };
 
           const newArtist  = patch.artist      ?? null;

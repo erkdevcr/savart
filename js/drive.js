@@ -413,6 +413,16 @@ const Drive = (() => {
     return res.blob();
   }
 
+  /** v3.5.771: últimos `bytes` bytes de un archivo (para la etiqueta ID3v1 de 128 bytes). */
+  async function downloadFileTail(fileId, bytes = 128, size = 0) {
+    const url = `${CONFIG.API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`;
+    const range = size > bytes ? `bytes=${size - bytes}-${size - 1}` : `bytes=-${bytes}`;
+    const res = await _fetch(url, { headers: { 'Range': range } });
+    const blob = await res.blob();
+    // Si el servidor ignoró el rango y mandó todo, quedarse con el final
+    return blob.size > bytes ? blob.slice(blob.size - bytes) : blob;
+  }
+
   /* ── findCoverImage ──────────────────────────────────────── */
   /**
    * Find a cover art image file in a Drive folder.
@@ -438,8 +448,14 @@ const Drive = (() => {
 
     // Prefer common cover art filenames
     const PRIORITY = /^(cover|folder|artwork|front|album)\./i;
-    const best = imgs.find(f => PRIORITY.test(f.name)) || imgs[0];
-    return { id: best.id, thumbnailLink: best.thumbnailLink || null };
+    // v3.5.771: evitar contraportadas / CD / interiores cuando hay otra imagen ("… back.jpg")
+    const NOT_FRONT = /\b(back|contra|trasera|inlay|inside|interior|cd\d*|disc\d*|disco|tray|booklet|label)\b/i;
+    const LIKELY    = /\b(cover|front|portada|folder|album|caratula)\b/i;
+    const best = imgs.find(f => PRIORITY.test(f.name))
+              || imgs.find(f => LIKELY.test(f.name) && !NOT_FRONT.test(f.name))
+              || imgs.find(f => !NOT_FRONT.test(f.name))
+              || imgs[0];
+    return { id: best.id, name: best.name, thumbnailLink: best.thumbnailLink || null };
   }
 
   /* ── Normalize Drive API item ──────────────────────────── */
@@ -705,6 +721,7 @@ const Drive = (() => {
     searchFiles,
     downloadFile,
     downloadFileHead,
+    downloadFileTail,
     getFileInfo,
     getFolderModifiedTime,
     findCoverImage,

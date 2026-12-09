@@ -194,7 +194,42 @@ const Meta = (() => {
       return _parseFlac(bytes, blob.size);
     }
 
+    // ── ID3v1 (v3.5.771) — etiqueta de 128 bytes al FINAL del archivo (MP3 viejos, sin ID3v2).
+    //    Solo aparece cuando se pasa el archivo completo; el escaneo ligero la lee aparte.
+    const v1 = _parseID3v1(bytes);
+    if (v1) return v1;
+
     return {};
+  }
+
+  /** ID3v1: 'TAG' + título(30) + artista(30) + álbum(30) + año(4) … en los últimos 128 bytes. */
+  function _parseID3v1(bytes) {
+    if (!bytes || bytes.length < 128) return null;
+    const o = bytes.length - 128;
+    if (bytes[o] !== 0x54 || bytes[o + 1] !== 0x41 || bytes[o + 2] !== 0x47) return null;   // 'TAG'
+    const dec = (a, b) => {
+      let end = b;
+      for (let i = a; i < b; i++) { if (bytes[o + i] === 0) { end = i; break; } }
+      return new TextDecoder('iso-8859-1').decode(bytes.slice(o + a, o + end)).replace(/\s+/g, ' ').trim();
+    };
+    const out = {};
+    const title = dec(3, 33), artist = dec(33, 63), album = dec(63, 93), year = dec(93, 97);
+    if (title)  out.title  = title;
+    if (artist) out.artist = artist;
+    if (album)  out.album  = album;
+    if (/^\d{4}$/.test(year)) out.year = year;
+    if (!Object.keys(out).length) return null;
+    out.id3v1 = true;
+    out.albumTruncated = album.length >= 30;
+    return out;
+  }
+
+  /** Lee una etiqueta ID3v1 de un Blob/bytes que termina donde termina el archivo. */
+  async function parseId3v1(blobOrBytes) {
+    try {
+      const bytes = blobOrBytes instanceof Uint8Array ? blobOrBytes : new Uint8Array(await blobOrBytes.arrayBuffer());
+      return _parseID3v1(bytes);
+    } catch (_) { return null; }
   }
 
   /* ── MP3 bitrate scanner ─────────────────────────────────── */
@@ -788,5 +823,5 @@ const Meta = (() => {
     } catch (_) { return null; }
   }
 
-  return { parse, getCached, patchCached, forcePatch, revoke, injectCover, writeId3, mp3BitrateFromBlob };
+  return { parse, getCached, patchCached, forcePatch, revoke, injectCover, writeId3, mp3BitrateFromBlob, parseId3v1 };
 })();
