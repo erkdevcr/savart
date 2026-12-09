@@ -9574,6 +9574,17 @@ html[data-skin="aura"] .tempo-reset-btn { background: rgba(255,255,255,0.08); bo
 .browse-meta-row:has(.browse-path) .browse-item-count { flex: 0 0 auto; padding-right: 0; }
 .browse-meta-row .browse-item-count:empty + .browse-path { padding-left: 11px; }
 
+/* v3.5.766: bienvenida — logo del menú lateral (onda + Savart) en lugar del cuadro con la onda y el
+   título. Ocupa el mismo alto que ocupaban ambos (72 + 24 de separación + 37) para que la tarjeta no cambie. */
+.login-logo--brand {
+  height: 133px;
+  display: flex; align-items: center; justify-content: center;
+  gap: 14px;
+  font-size: 44px;
+  line-height: 1;
+}
+.login-logo--brand svg { width: 62px; height: 41px; flex-shrink: 0; }
+
 /* ═══════════════════════════════════════════════════════════════
    TEMA AURA (v3.5.744) — vidrio líquido sobre una foto de fondo.
    Se activa con data-skin="aura" en <html>. Las variables --au-*

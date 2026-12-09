@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.765'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.767'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -11489,6 +11489,47 @@ const App = (() => {
    *  - Shows live progress to the user via toasts
    *  - Triggered explicitly by the user from Settings
    */
+  /* v3.5.767: recorrido de la biblioteca desde el ÍNDICE local (sin pedirle nada a Drive).
+     Antes se listaba carpeta por carpeta (miles de consultas + 60 ms de pausa por carpeta).
+     Las imágenes de cada carpeta que se listaban para la portada daban URLs de Drive que caducan
+     en horas y que _inferAlbumMeta igual nunca guarda (solo guarda URLs estables), así que el
+     resultado guardado es el mismo. Devuelve null si el índice no está listo (→ camino de antes). */
+  async function _libraryWalkFromIndex(rootId, rootName, { onProgress } = {}) {
+    if (typeof DriveIndex === 'undefined' || !DriveIndex.isReady()) return null;
+    await DriveIndex.sync().catch(() => {});          // traer lo último de Drive antes de recorrer
+    if (!DriveIndex.isReady()) return null;
+    if (!DriveIndex.listFolder(rootId)) return null;   // raíz desconocida para el índice
+    // Metadata de toda la biblioteca de una vez (en memoria) en vez de una lectura por canción
+    const all = await DB.getAllMetaLight().catch(() => []);
+    const metaMap = new Map();
+    for (const m of all) if (m?.id) metaMap.set(m.id, m);
+
+    const liveIds = new Set();
+    const queue   = [{ id: rootId, name: rootName, parentName: '' }];
+    const visited = new Set();
+    let folders = 0, t0 = performance.now();
+    while (queue.length) {
+      const { id, name: folderName, parentName } = queue.shift();
+      if (visited.has(id)) continue;
+      visited.add(id);
+      folders++;
+      const page = DriveIndex.listFolder(id);
+      if (!page) continue;
+      for (const f of page.folders) queue.push({ id: f.id, name: f.name, parentName: folderName });
+      for (const f of page.files) liveIds.add(f.id);
+      if (page.files.length >= 2) {
+        await _inferAlbumMeta(folderName, parentName, page.files, [], metaMap);
+      }
+      // Ceder el hilo de vez en cuando (la música y la interfaz no se traban)
+      if (performance.now() - t0 > 40) {
+        onProgress?.(folders, liveIds.size);
+        await new Promise(r => setTimeout(r, 0));
+        t0 = performance.now();
+      }
+    }
+    return { liveIds, folders };
+  }
+
   async function _fullLibraryRefresh() {
     const btn  = document.getElementById('btn-library-refresh');
     const icon = document.getElementById('library-refresh-icon');
@@ -11497,6 +11538,27 @@ const App = (() => {
 
     try {
       UI.showToast('Escaneando Drive…');
+
+      // v3.5.767: con el índice listo, todo sale de ahí (sin consultas a Drive carpeta por carpeta)
+      let _lastToast = 0;
+      const fast = await _libraryWalkFromIndex(_rootFolderId, _rootFolderName, {
+        onProgress: (nf, na) => {
+          if (Date.now() - _lastToast > 1500) { _lastToast = Date.now(); UI.showToast(`Escaneando… ${nf} carpetas, ${na} archivos`); }
+        },
+      }).catch(err => { console.warn('[LibRefresh] índice falló — recorrido por Drive', err); return null; });
+      if (fast) {
+        const pruned = await DB.purgeAllOrphans([...fast.liveIds]).catch(() => 0);
+        if (pruned > 0) console.log(`[LibRefresh] Purged ${pruned} orphan record(s) from DB`);
+        if (typeof Sync !== 'undefined') Sync.push('metadata');
+        if (!_libInDetail) {
+          if (_currentLibTab === 'albums')  _loadAlbums();
+          if (_currentLibTab === 'artists') _loadArtists();
+        }
+        UI.showToast(pruned > 0
+          ? `Biblioteca actualizada — ${fast.liveIds.size} archivos, ${pruned} eliminados`
+          : `Biblioteca actualizada — ${fast.liveIds.size} archivos`);
+        return;
+      }
 
       const liveIds     = new Set();
       const queue       = [{ id: _rootFolderId, name: _rootFolderName, parentName: '' }];
@@ -11580,6 +11642,18 @@ const App = (() => {
 
     try {
       UI.showToast(`Escaneando ${folderLabel}…`);
+
+      // v3.5.767: con el índice listo, la carpeta se recorre desde ahí (sin consultas a Drive)
+      const fast = await _libraryWalkFromIndex(folderId, folderLabel).catch(() => null);
+      if (fast) {
+        if (typeof Sync !== 'undefined') Sync.push('metadata');
+        if (!_libInDetail) {
+          if (_currentLibTab === 'albums')  _loadAlbums();
+          if (_currentLibTab === 'artists') _loadArtists();
+        }
+        UI.showToast(`✓ ${folderLabel} — ${fast.folders} carpetas escaneadas`);
+        return;
+      }
 
       const queue   = [{ id: folderId, name: folderLabel, parentName: '' }];
       const visited = new Set();
@@ -14728,7 +14802,10 @@ const App = (() => {
    * Infer and persist album metadata for a batch of audio files in the same folder.
    * @returns {number} count of files patched
    */
-  async function _inferAlbumMeta(albumName, artistName, audioFiles, imageFiles) {
+  async function _inferAlbumMeta(albumName, artistName, audioFiles, imageFiles, metaMap = null) {
+    // v3.5.767: metaMap (opcional) = metadata ya leída de toda la biblioteca, para no hacer
+    // una lectura de IndexedDB por canción cuando se recorre todo el Drive.
+    const _getM = (id) => (metaMap && metaMap.has(id)) ? Promise.resolve(metaMap.get(id)) : DB.getMeta(id).catch(() => null);
     // ── Find the best cover for this folder ─────────────────
     let coverUrl = null;
 
@@ -14754,7 +14831,7 @@ const App = (() => {
     // 3. Fall back to any thumbnailUrl already stored in DB for songs in this folder
     if (!coverUrl) {
       for (const f of audioFiles) {
-        const m = await DB.getMeta(f.id).catch(() => null);
+        const m = await _getM(f.id);
         if (m?.thumbnailUrl) { coverUrl = m.thumbnailUrl; break; }
       }
     }
@@ -14768,7 +14845,7 @@ const App = (() => {
     // ── Patch DB for each file ───────────────────────────────
     let count = 0;
     for (const file of audioFiles) {
-      const existing = await DB.getMeta(file.id).catch(() => null);
+      const existing = await _getM(file.id);
 
       const patch = {};
       // Never overwrite values that were already enriched (ID3 / Last.fm / AudD),
