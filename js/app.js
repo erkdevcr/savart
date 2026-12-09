@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.753'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.754'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -504,6 +504,8 @@ const App = (() => {
 
     // 5. Inside a subfolder in Browse?
     if (typeof UI !== 'undefined' && UI.getCurrentView() === 'browse' && _breadcrumb.length > 0) {
+      // v3.5.754: carpeta abierta desde resultados de búsqueda → volver a los resultados
+      if (_searchReturn && _searchReturn.folderId === _breadcrumb[_breadcrumb.length - 1]?.id && _restoreSearchReturn()) return;
       if (_breadcrumb.length === 1) {
         // At top-level folder → go to root
         _breadcrumb = [];
@@ -542,6 +544,7 @@ const App = (() => {
       // Resume live polling in case it was stopped while the token was expired
       Sync.startLiveSync(_onSyncDataChanged);
       console.log('[App] Token renovado — sesión continuada sin reiniciar.');
+      _startDriveIndex();   // v3.5.754: retoma el índice si quedó a medias por el token
       return;
     }
 
@@ -686,6 +689,9 @@ const App = (() => {
     };
     // Queue compartido: leer la cola del último dispositivo (solo al abrir)
     _accountCheckDone.then(() => _bootRestore).then(() => _bootSharedQueue());
+    // v3.5.754: índice local de Drive — se carga de IndexedDB apenas se confirma la cuenta
+    // (búsqueda instantánea desde el arranque); si no existe se construye en segundo plano.
+    _accountCheckDone.then(() => setTimeout(() => _startDriveIndex(), 800));
     _accountCheckDone.then(() => Sync.readHome())
       // debounce (fix M10): colapsa con el render del boot si llegan casi juntos
       .then(data => { if (data) _loadHomeData({ debounce: true }); })
@@ -708,6 +714,7 @@ const App = (() => {
           _hideBootToast();
           // Boot ID3 refresh — 5 s after sync completes (or fails).
           setTimeout(() => _bootId3Refresh().catch(() => {}), 5000);
+          _startDriveIndex();   // v3.5.754: por si el arranque temprano no corrió (sin red al abrir)
         });
       });
 
@@ -3749,7 +3756,7 @@ const App = (() => {
 
         if (resolvedFolder) {
           try {
-            const contents = await Drive.listFolderAll(resolvedFolder.id);
+            const contents = await _listFolderFast(resolvedFolder.id);
             songs = (contents.files || []).filter(f => !isFolder(f.mimeType));
           } catch (_) {}
         }
@@ -4812,7 +4819,7 @@ const App = (() => {
       // Accent-sensitive: "Mana" folder won't open for "Maná" radio.
       const artistFolders = results.folders.filter(f => _folderMatchesArtist(f.name)).slice(0, 3);
       const level1 = await Promise.allSettled(
-        artistFolders.map(f => Drive.listFolderAll(f.id))
+        artistFolders.map(f => _listFolderFast(f.id))
       );
 
       const albumFolders = [];
@@ -4824,7 +4831,7 @@ const App = (() => {
 
       // ── Step 3: expand album subfolders (max 8) ───────────────
       const level2 = await Promise.allSettled(
-        albumFolders.slice(0, 8).map(f => Drive.listFolderAll(f.id))
+        albumFolders.slice(0, 8).map(f => _listFolderFast(f.id))
       );
       for (const r of level2) {
         if (r.status !== 'fulfilled') continue;
@@ -5020,14 +5027,14 @@ const App = (() => {
           const artistFolders = results.folders
             .filter(f => { const n = _normStr(f.name); return n === _normA || n.startsWith(_normA + ' ') || n.startsWith(_normA + '-') || n.includes(' ' + _normA); })
             .slice(0, 2);
-          const level1 = await Promise.allSettled(artistFolders.map(f => Drive.listFolderAll(f.id)));
+          const level1 = await Promise.allSettled(artistFolders.map(f => _listFolderFast(f.id)));
           const albumFolders = [];
           for (const r of level1) {
             if (r.status !== 'fulfilled') continue;
             r.value.files.forEach(_collect);
             albumFolders.push(...r.value.folders);
           }
-          const level2 = await Promise.allSettled(albumFolders.slice(0, 4).map(f => Drive.listFolderAll(f.id)));
+          const level2 = await Promise.allSettled(albumFolders.slice(0, 4).map(f => _listFolderFast(f.id)));
           for (const r of level2) { if (r.status === 'fulfilled') r.value.files.forEach(_collect); }
         } catch (_) {}
       }
@@ -8923,6 +8930,79 @@ const App = (() => {
    * Walks up Drive hierarchy via getFileInfo(parents[0]) until hitting root.
    * Returns [{id, name}, ...] from root to folder (inclusive).
    */
+  /* ── Índice local de Drive (v3.5.754) ───────────────────── */
+
+  let _driveIndexWired = false;
+  function _startDriveIndex() {
+    if (typeof DriveIndex === 'undefined' || _isOffline || !Auth.isAuthenticated()) return;
+    if (!_driveIndexWired) {
+      _driveIndexWired = true;
+      let _prevState = DriveIndex.status().state;
+      DriveIndex.onStatus(st => {
+        _updateDriveIndexUI(st);
+        if (_prevState === 'building' && st.state !== 'building' && DriveIndex.isReady()) {
+          UI.showToast(UI.t('idx_toast_ready').replace('{n}', st.count.toLocaleString()), 'default');
+        }
+        _prevState = st.state;
+      });
+      // Cambios hechos desde la app (subir, borrar, renombrar, mover)
+      document.addEventListener('savart:drive-mutated', () => {
+        _invalidateSearchCache();
+        DriveIndex.syncSoon();
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) _startDriveIndex();   // listo → re-sincroniza si pasó rato; a medias → retoma
+      });
+      window.addEventListener('online', () => { setTimeout(() => _startDriveIndex(), 3000); });
+    }
+    let owner = '';
+    try { owner = localStorage.getItem('savart_user_email') || ''; } catch (_) {}
+    return DriveIndex.start({ owner, getRoot: () => _rootFolderId }).catch(() => {});
+  }
+
+  /** Fila "Índice de búsqueda" en Ajustes › Biblioteca. */
+  function _updateDriveIndexUI(st) {
+    const el = document.getElementById('drive-index-status');
+    if (!el || typeof DriveIndex === 'undefined') return;
+    st = st || DriveIndex.status();
+    const n = (st.count || 0).toLocaleString();
+    let txt;
+    if (st.state === 'building')      txt = UI.t('idx_building').replace('{n}', n);
+    else if (st.state === 'ready' || st.state === 'syncing') {
+      const mins = st.syncedAt ? Math.max(0, Math.round((Date.now() - st.syncedAt) / 60000)) : null;
+      const when = mins === null ? '' : (mins < 1 ? UI.t('idx_just_now')
+        : mins < 60 ? UI.t('idx_min_ago').replace('{n}', mins)
+        : mins < 1440 ? UI.t('idx_hr_ago').replace('{n}', Math.round(mins / 60))
+        : UI.t('idx_day_ago').replace('{n}', Math.round(mins / 1440)));
+      txt = UI.t('idx_ready').replace('{n}', n) + (when ? ' · ' + when : '');
+    } else if (st.state === 'error')  txt = UI.t('idx_error');
+    else                              txt = UI.t('idx_none');
+    el.textContent = txt;
+    const btn = document.getElementById('btn-drive-index-rebuild');
+    if (btn) { btn.disabled = st.state === 'building'; btn.title = txt; }
+    // En escritorio las descripciones de Ajustes van ocultas: el estado queda como tooltip de la fila
+    const row = el.closest('.settings-row');
+    if (row) row.title = txt;
+  }
+
+  /** Info de una carpeta { id, name, parents }: del índice si la conoce; si no, de Drive. */
+  async function _folderInfoFast(id) {
+    if (typeof DriveIndex !== 'undefined' && DriveIndex.isReady()) {
+      const it = DriveIndex.getInfo(id);
+      if (it) return it;
+    }
+    return Drive.getFileInfo(id);
+  }
+
+  /** Contenido de una carpeta: del índice (sin red) si está listo; si no, de Drive. */
+  async function _listFolderFast(id) {
+    if (typeof DriveIndex !== 'undefined' && DriveIndex.isReady()) {
+      const r = DriveIndex.listFolder(id);
+      if (r) return r;
+    }
+    return Drive.listFolderAll(id);
+  }
+
   async function _buildBreadcrumbForFolder(folderId) {
     const chain = [];
     let currentId = folderId;
@@ -8931,7 +9011,7 @@ const App = (() => {
     while (currentId && currentId !== 'root' && currentId !== _rootFolderId && !visited.has(currentId)) {
       visited.add(currentId);
       try {
-        const info = await Drive.getFileInfo(currentId);
+        const info = await _folderInfoFast(currentId);
         if (!info) break;
         chain.unshift({ id: info.id, name: info.name });
         const parentId = info.parents?.[0];
@@ -8996,6 +9076,11 @@ const App = (() => {
       }
     }
 
+    // v3.5.754: fuera de la carpeta abierta desde la búsqueda (y de sus subcarpetas) → olvidar el regreso
+    if (_searchReturn && folder.id !== _searchReturn.folderId && !_breadcrumb.some(b => b.id === _searchReturn.folderId)) {
+      _searchReturn = null;
+    }
+
     UI.renderBreadcrumb(_breadcrumb);
     // Clear entity header immediately so the old folder's header doesn't linger
     // while the new folder's content loads from Drive.
@@ -9030,11 +9115,33 @@ const App = (() => {
       return;
     }
 
-    try {
-      const result = await Drive.listFolderAll(folder.id);
-      if (_stale()) return; // respuesta tardía — otra carpeta ya está abierta
-      // Persist folder contents for offline use (fire-and-forget)
-      DB.saveFolderCache(folder.id, result.folders, result.files).catch(() => {});
+    /* v3.5.754: PINTADO INSTANTÁNEO (stale-while-revalidate). Si la carpeta ya se abrió antes
+       (folders_cache), se pinta de inmediato desde la copia local y Drive se consulta por
+       detrás; solo se repinta si el contenido cambió. Antes cada apertura —también al volver
+       atrás— esperaba la respuesta completa de Drive. No aplica al recargar la MISMA carpeta
+       (tras borrar/renombrar/subir), donde se quiere el dato fresco de una vez. */
+    const _folderSig = (r) => {
+      const fo = (r?.folders || []).map(f => f.id + '\u0001' + (f.name || '')).sort();
+      const fi = (r?.files   || []).map(f => f.id + '\u0001' + (f.name || '') + '\u0001' + (f.size || 0)).sort();
+      return fo.join('\u0002') + '\u0003' + fi.join('\u0002');
+    };
+    let _paintedSig   = null;   // firma de lo ya pintado desde la copia local (null = nada pintado)
+    let _firstPresent = true;
+    let _recentAdded  = false;
+    const _addRecentOnce = () => {
+      if (_recentAdded) return;
+      _recentAdded = true;
+      DB.addRecent({
+        id:   folder.id,
+        name: folder.name,
+        displayName: folder.name,
+        type: 'folder',
+      }).then(() => Sync.push('recents')).catch(() => {});
+    };
+
+    const _present = async (result, fresh) => {
+      const isFirst = _firstPresent;
+      _firstPresent = false;
       _sortItems(result.folders, result.files);
 
       // Detect Soundrop context: current folder IS Soundrop root, OR breadcrumb
@@ -9096,11 +9203,17 @@ const App = (() => {
 
       if (_stale()) return; // último check antes de tocar el DOM y el estado global
       const activeSong = Player.getCurrentTrack();
+      // Repintado tras revalidar: conservar el scroll que el usuario tenga en ese momento.
+      const _keepScroll = !isFirst ? (document.getElementById('screen-browse')?.scrollTop ?? null) : null;
       UI.renderFolderContents(result.folders, result.files, activeSong?.id);
       UI.setActiveSongRow(activeSong?.id ?? null);
+      if (_keepScroll != null) {
+        const _bs = document.getElementById('screen-browse');
+        if (_bs) { _bs.scrollTop = _keepScroll; requestAnimationFrame(() => { _bs.scrollTop = _keepScroll; }); }
+      }
 
       // Scroll to and highlight a specific song (e.g. from "Go to Drive Folder")
-      if (scrollToId) {
+      if (scrollToId && isFirst) {
         requestAnimationFrame(() => {
           const screen = document.getElementById('screen-browse');
           const row = screen?.querySelector(`.song-row[data-id="${CSS.escape(scrollToId)}"]`);
@@ -9113,7 +9226,7 @@ const App = (() => {
       }
 
       // Restore scroll position when navigating back (appendToBreadcrumb = false)
-      if (!appendToBreadcrumb) {
+      if (!appendToBreadcrumb && isFirst) {
         const savedScroll = _browseScrollMap.get(folder.id);
         if (savedScroll != null) {
           const browseScreen = document.getElementById('screen-browse');
@@ -9132,7 +9245,8 @@ const App = (() => {
       // Lightweight movement reconciliation (fire-and-forget):
       // Detects files moved in Drive (folderId mismatch) without a full rescan.
       // If any records changed, rebuild the chip cache and patch visible folder rows.
-      _reconcileBrowseFolder(folder.id, result.files).catch(() => {});
+      // (solo con el listado fresco de Drive — la copia local puede estar desactualizada)
+      if (fresh) _reconcileBrowseFolder(folder.id, result.files).catch(() => {});
 
       // Update item count badge — include album/collection chip for current folder.
       // Priority: (1) folder.folderType from parent view, (2) files present = leaf folder.
@@ -9200,21 +9314,63 @@ const App = (() => {
 
       // Soft scan: lightweight ID3-only enrichment for folders not yet rescanned.
       // Runs in background — no UI blocking, no MusicBrainz/Last.fm/AudD calls.
-      _softScanFolder(folder.id, result.files).catch(() => {});
+      if (fresh) _softScanFolder(folder.id, result.files).catch(() => {});
 
       // v3.5.521: se eliminó el deep-clean automático de subcarpetas vacías al
       // abrir el root Soundrop — las carpetas ya NO se borran automáticamente,
       // solo de forma manual (menú contextual → Eliminar).
+    };
+
+    // Pintado inmediato desde la copia local (si existe y no es una recarga de la misma carpeta)
+    if (folder.id !== _browseFolderId) {
+      let cachedPaint = await DB.getFolderCache(folder.id).catch(() => null);
+      if (_stale()) return;
+      // v3.5.754: carpeta nunca abierta en este dispositivo → se pinta desde el índice local
+      if (!cachedPaint && typeof DriveIndex !== 'undefined' && DriveIndex.isReady()) {
+        try { cachedPaint = DriveIndex.listFolder(folder.id); } catch (_) { cachedPaint = null; }
+      }
+      if (cachedPaint && Array.isArray(cachedPaint.folders) && Array.isArray(cachedPaint.files)) {
+        _paintedSig = _folderSig(cachedPaint);
+        try {
+          await _present({ folders: cachedPaint.folders, files: cachedPaint.files }, false);
+        } catch (e) {
+          console.warn('[App] cached folder paint failed', e);
+          _paintedSig = null; _firstPresent = true;
+        }
+        if (_stale()) return;
+        if (_paintedSig !== null) _addRecentOnce();
+      }
+    }
+
+    try {
+      const result = await Drive.listFolderAll(folder.id);
+      if (_stale()) return; // respuesta tardía — otra carpeta ya está abierta
+      // Persist folder contents for offline use (fire-and-forget)
+      DB.saveFolderCache(folder.id, result.folders, result.files).catch(() => {});
+      // v3.5.754: el listado fresco corrige el índice local (altas/bajas de esta carpeta)
+      try { if (typeof DriveIndex !== 'undefined') DriveIndex.reconcileFolder(folder.id, result.folders, result.files); } catch (_) {}
+
+      if (_paintedSig !== null && _folderSig(result) === _paintedSig) {
+        // Sin cambios respecto a lo pintado: no se repinta. Solo las tareas que
+        // necesitan el listado fresco de Drive.
+        _reconcileBrowseFolder(folder.id, result.files).catch(() => {});
+        _softScanFolder(folder.id, result.files).catch(() => {});
+        return;
+      }
+
+      await _present(result, true);
+      if (_stale()) return;
 
       // Add to recents
-      DB.addRecent({
-        id:   folder.id,
-        name: folder.name,
-        displayName: folder.name,
-        type: 'folder',
-      }).then(() => Sync.push('recents')).catch(() => {});
+      _addRecentOnce();
 
     } catch (err) {
+      if (_paintedSig !== null) {
+        // Ya hay contenido en pantalla (copia local): no tapar con errores de red.
+        if (err.name === 'AuthError') UI.showTokenBanner();
+        else console.warn('[App] Folder revalidation failed — showing cached copy for', folder.id, err);
+        return;
+      }
       if (err.name === 'AuthError') {
         UI.showToast(UI.t('toast_session_expired'), 'error');
         UI.showTokenBanner();
@@ -9296,6 +9452,12 @@ const App = (() => {
     // search within Browse (search is a UI state on top of Browse, not a
     // separate view, so getCurrentView() still returns 'browse' during search).
     const fromSearch = !!(document.getElementById('search-input')?.value?.trim());
+    // v3.5.754: recordar la búsqueda para que "atrás" vuelva a los resultados
+    _searchReturn = fromSearch
+      ? { term: document.getElementById('search-input').value.trim(),
+          scrollTop: document.getElementById('screen-browse')?.scrollTop ?? 0,
+          folderId: folder.id }
+      : (UI.getCurrentView() !== 'browse' ? null : _searchReturn);
     if (UI.getCurrentView() !== 'browse' || fromSearch) _breadcrumb = [];
     // Exit search mode when entering a folder from search results: removes
     // the search-active class (which hides .item-list and #browse-entity-header
@@ -9340,7 +9502,7 @@ const App = (() => {
       if (!folderId) { UI.showToast(UI.t('toast_folder_unavailable'), 'error'); return; }
 
       try {
-        const folder = await Drive.getFileInfo(folderId);
+        const folder = await _folderInfoFast(folderId);
         _breadcrumb = [];
         _openFolder({ id: folder.id, name: folder.name }, true, item.id);
       } catch (err) {
@@ -9582,7 +9744,7 @@ const App = (() => {
 
   async function onFolderQueue(folder, mode) {
     try {
-      const { files } = await Drive.listFolderAll(folder.id);
+      const { files } = await _listFolderFast(folder.id);
       const playable  = files.filter(f => f.isPlayable);
       if (playable.length === 0) { UI.showToast(UI.t('toast_no_playable'), 'error'); return; }
       if (mode === 'next') Player.insertNext(playable);
@@ -9642,7 +9804,7 @@ const App = (() => {
         UI.showToast(`${songs.length} ${UI.t('songs').toLowerCase()} → "${pl?.name || 'playlist'}"`);
         Sync.push('playlists');
       } else if (item._isFolder && item._folderId) {
-        const { files } = await Drive.listFolderAll(item._folderId);
+        const { files } = await _listFolderFast(item._folderId);
         const playable = files.filter(f => f.isPlayable);
         if (playable.length === 0) { UI.showToast(UI.t('toast_no_playable'), 'error'); return; }
         await _bulkAddSongsToPlaylist(playlistId, playable);
@@ -9676,7 +9838,7 @@ const App = (() => {
         await _bulkAddSongsToPlaylist(pl.id, songs);
         UI.showToast(`"${name}" — ${UI.t('toast_pl_created')} (${songs.length} ${UI.t('songs').toLowerCase()})`);
       } else if (item._isFolder && item._folderId) {
-        const { files } = await Drive.listFolderAll(item._folderId);
+        const { files } = await _listFolderFast(item._folderId);
         const playable = files.filter(f => f.isPlayable);
         if (playable.length === 0) { UI.showToast(UI.t('toast_no_playable'), 'error'); return; }
         await _bulkAddSongsToPlaylist(pl.id, playable);
@@ -9851,8 +10013,10 @@ const App = (() => {
     const score = item => {
       const nm   = item.name || item.displayName || '';
       const base = _fuzzyScore(term, nm);
-      if (!ctx || base >= 1 || item.isFolder) return base;
-      const extra = _searchExtras(item, ctx);
+      // v3.5.754: _idxPath = carpetas padre según el índice local (también vale para carpetas)
+      const idxPath = item._idxPath || '';
+      if (base >= 1 || (!idxPath && (!ctx || item.isFolder))) return base;
+      const extra = [(ctx && !item.isFolder) ? _searchExtras(item, ctx) : '', idxPath].filter(Boolean).join(' ');
       if (!extra) return base;
       // Nombre + contexto, sin quitar "extensión" (el contexto puede traer puntos: "Vol. 2").
       // -2 % para que, a igual coincidencia, los que ya traen el término en su nombre salgan primero.
@@ -9902,6 +10066,35 @@ const App = (() => {
 
   // Last song results from a search — used by the "Play results" button
   let _lastSearchFiles = [];
+
+  // v3.5.754: caché de resultados de búsqueda en Drive (por término + raíz + "Aquí").
+  const _searchResCache   = new Map();          // key → { result, ts }
+  const _SEARCH_CACHE_TTL = 10 * 60 * 1000;     // 10 min
+  function _searchCacheKey(term, here) {
+    const gen = (typeof DriveIndex !== 'undefined' && DriveIndex.isReady()) ? DriveIndex.gen() : 0;
+    return `${gen}|${_rootFolderId}|${here ? _browseFolderId : ''}|${_searchNorm(term).trim().replace(/\s+/g, ' ')}`;
+  }
+  /** Olvida los resultados guardados (tras cambios en Drive hechos desde la app). */
+  function _invalidateSearchCache() { _searchResCache.clear(); }
+
+  // v3.5.754: volver de una carpeta abierta desde los resultados → a esos resultados.
+  let _searchReturn = null;   // { term, scrollTop, folderId }
+
+  /** Restaura la búsqueda guardada (término, resultados y posición). true si lo hizo. */
+  function _restoreSearchReturn() {
+    const ret = _searchReturn;
+    _searchReturn = null;
+    if (!ret?.term) return false;
+    const inp = document.getElementById('search-input');
+    if (!inp) return false;
+    inp.value = ret.term;
+    try { window._toggleBrowseSearch?.(true); } catch (_) {}
+    _doSearch(ret.term).then(() => {
+      const bs = document.getElementById('screen-browse');
+      if (bs && ret.scrollTop != null) requestAnimationFrame(() => { bs.scrollTop = ret.scrollTop; });
+    }).catch(() => {});
+    return true;
+  }
 
   // Cached raw results from the last Drive search.
   // Re-used when the user switches between Drive filter chips (all/songs/folders).
@@ -10057,6 +10250,24 @@ const App = (() => {
     }
 
     // ── Drive search branch ───────────────────────────────────
+    // v3.5.754: resultados recientes en memoria — repetir una búsqueda (o volver a ella
+    // desde una carpeta) se pinta al instante, sin consultar Drive de nuevo.
+    const _resKey = _searchCacheKey(term, searchHereActive);
+    {
+      const hit = _searchResCache.get(_resKey);
+      if (hit && Date.now() - hit.ts < _SEARCH_CACHE_TTL) {
+        ++_searchSeq;                       // invalida búsquedas en vuelo
+        const result = hit.result;
+        [...(result.folders || []), ...(result.files || [])].forEach(item => _cacheItem(item));
+        _lastSearchFiles     = result.files || [];
+        _cachedSearchResults = result;
+        _cachedSearchTerm    = term;
+        UI.renderSearchResults(result, filter);
+        UI.setActiveSongRow(Player.getCurrentTrack()?.id ?? null);
+        if (result.files?.length) _prefetchAndApplyFolderCovers(null, result.files).catch(() => {});
+        return;
+      }
+    }
     try {
       // v3.5.550: la búsqueda queda RESTRINGIDA al root elegido en Settings.
       // Drive API busca en todo el Drive (no soporta subárbol recursivo) —
@@ -10066,7 +10277,7 @@ const App = (() => {
       // expansión (variantes de acento / palabras sueltas / folders-only).
       const _seq = ++_searchSeq;
       const _ctxP = _buildSearchCtx();   // v3.5.688: índice local para buscar también por artista/álbum/carpeta
-      const rawAll = await Drive.searchFiles(term, _rootFolderId, async (partial) => {
+      const rawAll = await Drive.searchFiles(term, searchHereActive ? _browseFolderId : _rootFolderId, async (partial) => {
         try {
           if (_seq !== _searchSeq) return;          // búsqueda más nueva en curso
           let p = await _filterSearchToRoot(partial);
@@ -10107,13 +10318,18 @@ const App = (() => {
       _lastSearchFiles     = result.files || [];
       _cachedSearchResults = result;
       _cachedSearchTerm    = term;
+      _searchResCache.delete(_resKey);
+      _searchResCache.set(_resKey, { result, ts: Date.now() });
+      while (_searchResCache.size > 30) _searchResCache.delete(_searchResCache.keys().next().value);
       // Render sorted results
       UI.renderSearchResults(result, filter);
       UI.setActiveSongRow(Player.getCurrentTrack()?.id ?? null);
       // Prefetch covers (same pipeline as Browse)
       if (result.files?.length) {
         _prefetchAndApplyFolderCovers(null, result.files).catch(() => {});
-        _softScanItems(result.files).catch(() => {});
+        // v3.5.754: el índice local puede devolver cientos de resultados al instante —
+        // el escaneo ligero (ID3) se limita a los primeros para no descargar de más.
+        _softScanItems(result.files.slice(0, 120)).catch(() => {});
       }
     } catch (err) {
       console.error('[App] Search error:', err);
@@ -10169,6 +10385,11 @@ const App = (() => {
   function _isInRootSubtreeMemo(startId) {
     if (!_rootFolderId || _rootFolderId === 'root') return Promise.resolve(true);
     if (!startId) return Promise.resolve(false);
+    // v3.5.754: con el índice local la pertenencia al root se resuelve sin DB ni red
+    if (typeof DriveIndex !== 'undefined' && DriveIndex.isReady()) {
+      const v = DriveIndex.isUnder(startId, _rootFolderId);
+      if (v !== undefined) return Promise.resolve(v);
+    }
     const key = `${_rootFolderId}:${startId}`;
     const cached = _rootSubtreeCache.get(key);
     if (cached !== undefined) return Promise.resolve(cached);
@@ -10203,6 +10424,10 @@ const App = (() => {
     async function _inSubtree(startId) {
       if (!startId) return false;
       if (startId === folderId) return true;
+      if (typeof DriveIndex !== 'undefined' && DriveIndex.isReady()) {
+        const v = DriveIndex.isUnder(startId, folderId);
+        if (v !== undefined) return v;
+      }
       if (_cache.has(startId)) return _cache.get(startId);
       const walked = [];
       let cur = startId;
@@ -16972,7 +17197,7 @@ const App = (() => {
 
       if (!folderId) { UI.showToast(UI.t('toast_no_folder')); return; }
 
-      const folder = await Drive.getFileInfo(folderId);
+      const folder = await _folderInfoFast(folderId);
       _breadcrumb  = [];
       _openFolder({ id: folder.id, name: folder.name });
 
@@ -16991,7 +17216,7 @@ const App = (() => {
    */
   async function onFolderPlay(folder) {
     try {
-      const { files } = await Drive.listFolderAll(folder.id);
+      const { files } = await _listFolderFast(folder.id);
       const playable  = files.filter(f => f.isPlayable);
       if (playable.length === 0) {
         UI.showToast(UI.t('toast_folder_no_songs'), 'error');
@@ -17951,6 +18176,7 @@ const App = (() => {
     // or explicitly clears the input.
     if (viewId === 'history') _loadHistory();
     if (viewId === 'settings') {
+      _updateDriveIndexUI();   // v3.5.754
       // EQ is now a floating overlay — no longer built/reset on settings nav.
       // _loadCustomPresets keeps the saved-preset list up to date if new ones were added.
       _loadCustomPresets();
@@ -17995,7 +18221,7 @@ const App = (() => {
     if (!folderId) return false;
 
     try {
-      const folder = await Drive.getFileInfo(folderId);
+      const folder = await _folderInfoFast(folderId);
       _breadcrumb = [
         { id: _rootFolderId, name: _rootFolderName },
         { id: folder.id, name: folder.name },
@@ -20781,10 +21007,21 @@ const App = (() => {
       }
     });
 
+    // v3.5.754: Ajustes › Biblioteca › Índice de búsqueda → Reconstruir
+    document.getElementById('btn-drive-index-rebuild')?.addEventListener('click', () => {
+      if (typeof DriveIndex === 'undefined') return;
+      if (_isOffline || !Auth.isAuthenticated()) { UI.showToast(UI.t('toast_folder_offline'), 'warning'); return; }
+      _invalidateSearchCache();
+      Promise.resolve(_startDriveIndex()).then(() => DriveIndex.rebuild()).catch(() => {});
+    });
+
     // Browse: back button — never navigates above MSK (CONFIG.ROOT_FOLDER_ID)
     document.getElementById('btn-browse-back')?.addEventListener('click', async () => {
       const currentFolder = _breadcrumb[_breadcrumb.length - 1];
       if (!currentFolder) return;
+
+      // v3.5.754: carpeta abierta desde resultados de búsqueda → volver a los resultados
+      if (_searchReturn && _searchReturn.folderId === currentFolder.id && _restoreSearchReturn()) return;
 
       // Already at root — nowhere to go up
       if (currentFolder.id === _rootFolderId) return;
@@ -20802,7 +21039,7 @@ const App = (() => {
       const btn = document.getElementById('btn-browse-back');
       if (btn) btn.disabled = true;
       try {
-        const info     = await Drive.getFileInfo(currentFolder.id);
+        const info     = await _folderInfoFast(currentFolder.id);
         const parentId = info.parents?.[0];
 
         // If parent is MSK, above MSK, or unknown → land at MSK
@@ -20812,7 +21049,7 @@ const App = (() => {
         } else {
           // Navigate to parent only if it's within the MSK subtree
           // (we can't easily verify ancestry, so we trust Drive hierarchy)
-          const parentInfo = await Drive.getFileInfo(parentId);
+          const parentInfo = await _folderInfoFast(parentId);
           _breadcrumb = [{ id: parentInfo.id, name: parentInfo.name }];
           _openFolder(parentInfo, false);
         }
