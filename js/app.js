@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.764'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.765'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -19202,7 +19202,24 @@ const App = (() => {
     }
 
     // Timer: pills already synced via shared .sleep-pill querySelectorAll
-    document.getElementById(id)?.classList.add('visible');
+    _showOverlay(id);
+  }
+
+  /* v3.5.765: Velocidad, Temporizador, Grabar emisora y EQ son excluyentes. Desde v3.5.761 en
+     escritorio salen centrados y ya no tapan el reproductor, así que se podía tocar otro botón
+     con una ventana abierta: quedaban dos o tres apiladas, y el cierre demorado de una podía
+     cerrar la que se acababa de abrir. Ahora abrir una cierra las demás. */
+  const _EXCL_OVERLAYS = { 'overlay-speed': '.ctrl-sheet-card', 'overlay-timer': '.ctrl-sheet-card',
+                           'overlay-radio-rec': '.ctrl-sheet-card', 'overlay-eq': '#screen-eq' };
+  function _showOverlay(id) {
+    for (const [oid, sel] of Object.entries(_EXCL_OVERLAYS)) {
+      if (oid !== id) _closeWithAnimation(oid, sel);
+    }
+    const ov = document.getElementById(id);
+    if (!ov) return;
+    ov._closeTok = null;                 // cancela un cierre animado en curso de esta misma ventana
+    ov.classList.remove('closing');
+    ov.classList.add('visible');
   }
 
   function _closeCtrlSheet(id) {
@@ -19213,9 +19230,16 @@ const App = (() => {
   function _closeWithAnimation(overlayId, cardSel) {
     const overlay = document.getElementById(overlayId);
     if (!overlay || !overlay.classList.contains('visible')) return;
+    if (overlay.classList.contains('closing')) return;   // ya se está cerrando
     overlay.classList.add('closing');
     const card = cardSel ? overlay.querySelector(cardSel) : overlay;
+    // v3.5.765: token — si la ventana se vuelve a abrir antes de terminar el cierre,
+    // el animationend / temporizador viejo ya no la oculta.
+    const tok = {};
+    overlay._closeTok = tok;
     const finish = () => {
+      if (overlay._closeTok !== tok) return;
+      overlay._closeTok = null;
       overlay.classList.remove('visible', 'closing');
     };
     if (card) {
@@ -19463,7 +19487,7 @@ const App = (() => {
     document.getElementById('btn-pexp-eq-open')?.addEventListener('click', () => {
       if (Player.getCurrentTrack()?.isRadio) { UI.showToast(UI.t('toast_radio_no_speed_eq')); return; }
       if (document.body.classList.contains('sd-track-active')) { UI.showToast(UI.t('toast_sd_no_eq')); return; }
-      document.getElementById('overlay-eq')?.classList.add('visible');
+      _showOverlay('overlay-eq');
     });
 
     // Expanded player: Speed (Tempo) → ctrl-sheet overlay on all screen sizes
@@ -20876,7 +20900,7 @@ const App = (() => {
 
     // Settings row "Abrir EQ" button → open EQ overlay
     document.getElementById('btn-open-eq')?.addEventListener('click', () => {
-      document.getElementById('overlay-eq')?.classList.add('visible');
+      _showOverlay('overlay-eq');
     });
 
     // EQ overlay backdrop → close on outside click (animated)
