@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.773'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.775'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -298,6 +298,7 @@ const App = (() => {
     // _restoreSettings() has run, overwriting eqEnabled:false into DB and disabling
     // the toggle for the session. _restoreSettings() handles all EQ state restoration.
     _buildEQSliders();
+    _eqPrecInit();   // v3.5.774: toggle Precisión (solo móvil)
     _loadCustomPresets();
 
     // 7. Back gesture prevention
@@ -2804,9 +2805,11 @@ const App = (() => {
     function _beginRecognition(token) {
       let rec;
       try { rec = new SR(); } catch (_) { micBtn?.classList.remove('listening'); setTimeout(() => inputEl?.focus(), 50); return; }
-      rec.lang = _aiEn() ? 'en-US' : 'es-ES';
+      // v3.5.775: español latino (es-US tolera mejor palabras en inglés mezcladas que es-ES) y 5
+      // interpretaciones: la 1ª se usa, las demás viajan a Gemini para deducir títulos en inglés.
+      rec.lang = _aiEn() ? 'en-US' : 'es-US';
       rec.interimResults = false;
-      rec.maxAlternatives = 1;
+      rec.maxAlternatives = 5;
       let gotResult = false, failed = false;
       const _stEl2 = () => document.getElementById('ai-search-status');
       rec.onaudiostart = () => {   // el micrófono ya está capturando → ahora sí "Habla ahora" + barritas quietas
@@ -2823,8 +2826,15 @@ const App = (() => {
       rec.onresult = ev => {
         gotResult = true;
         const q = ev.results[0][0].transcript;
+        const alts = [];
+        try {
+          for (let i = 1; i < ev.results[0].length && alts.length < 4; i++) {
+            const t = String(ev.results[0][i]?.transcript || '').trim();
+            if (t && t.toLowerCase() !== q.trim().toLowerCase() && !alts.includes(t)) alts.push(t);
+          }
+        } catch (_) {}
         if (inputEl) inputEl.value = q;
-        _handleAiQuery(q, { viaVoice: true });
+        _handleAiQuery(q, { viaVoice: true, alts });
       };
       rec.onerror = ev => {
         failed = true;
@@ -3353,6 +3363,78 @@ const App = (() => {
     return target.replace(/(^|\s)\S/g, c => c.toUpperCase());
   }
 
+  // ── v3.5.775: comparación POR SONIDO (voz en español ↔ títulos en inglés) ──────────
+  // Clave fonética gruesa y simétrica: lleva "black hole" y "blac jol" a la misma forma
+  // (consonantes unificadas, grupos de vocales colapsados). Se compara con distancia de edición.
+  const _phonWordCache = new Map();
+  function _phonWord(w) {
+    let k = _phonWordCache.get(w);
+    if (k !== undefined) return k;
+    k = w.replace(/ñ/g, 'ni')
+      .replace(/^es(?=[bcdfgklmnpqrstvxz])/, 's')        // "estar" ≈ "star"
+      .replace(/^wh/, 'u').replace(/igh/g, 'ai').replace(/gh/g, '')
+      .replace(/x/g, 'ks').replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/qu?/g, 'k')
+      .replace(/tch|sh|ch/g, 'X')
+      .replace(/c(?=[eiy])/g, 's').replace(/c/g, 'k')
+      .replace(/th/g, 't').replace(/d/g, 't')
+      .replace(/gu(?=[aeiou])/g, 'u').replace(/w/g, 'u')
+      .replace(/g(?=[eiy])/g, 'h').replace(/j/g, 'h')
+      .replace(/v/g, 'b').replace(/z/g, 's').replace(/y/g, 'i').replace(/ll/g, 'l');
+    if (k.length > 3) k = k.replace(/([^aeiou])e$/, '$1');   // "e" muda final (hole ≈ jol)
+    k = k.replace(/[aeiou]+/g, 'a').replace(/(.)\1+/g, '$1');
+    if (_phonWordCache.size > 60000) _phonWordCache.clear();
+    _phonWordCache.set(w, k);
+    return k;
+  }
+  const _phonWords = str => _searchNorm(str).replace(/&/g, ' and ').replace(/[^a-zñ0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
+  const _phonKey = str => _phonWords(str).map(_phonWord).join('');
+  const _phonSimKeys = (a, b) => (!a || !b) ? 0 : 1 - _levenshtein(a, b) / Math.max(a.length, b.length);
+  /** Parecido por sonido entre lo dictado y un título (también como tramo dentro de un título más largo). */
+  function _phonSim(heard, title) {
+    const hk = _phonKey(heard);
+    if (hk.length < 3) return 0;
+    const tw = _phonWords(title).map(_phonWord);
+    if (!tw.length) return 0;
+    let best = _phonSimKeys(hk, tw.join(''));
+    const n = _phonWords(heard).length;
+    for (let size = Math.max(1, n - 1); size <= Math.min(tw.length - 1, n + 2); size++) {
+      for (let i = 0; i + size <= tw.length; i++) {
+        const s = _phonSimKeys(hk, tw.slice(i, i + size).join('')) * 0.97;   // el título completo gana a igual parecido
+        if (s > best) best = s;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Mejor candidato por sonido. items: [{ item, titles:[...] }]. Exige parecido ≥ minSim y
+   * ventaja clara (≥ 0.08) sobre el siguiente título DISTINTO, para no acertar por casualidad.
+   */
+  function _phonBest(heard, items, minSim) {
+    let best = null, bestSim = 0, bestTitle = '', second = 0;
+    for (const it of items) {
+      let sim = 0, title = '';
+      for (const t of it.titles) { if (!t) continue; const v = _phonSim(heard, t); if (v > sim) { sim = v; title = t; } }
+      if (sim > bestSim) {
+        if (best && _phonKey(bestTitle) !== _phonKey(title)) second = Math.max(second, bestSim);
+        best = it.item; bestSim = sim; bestTitle = title;
+      } else if (sim > second && _phonKey(title) !== _phonKey(bestTitle)) second = sim;
+    }
+    if (!best || bestSim < minSim || bestSim - second < 0.08) return null;
+    return { item: best, sim: bestSim, title: bestTitle };
+  }
+  /** Título "limpio" de un archivo para comparar: sin extensión, nº de pista, paréntesis ni el artista. */
+  function _phonTitleOf(name, artist) {
+    let t = String(name || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[\(\[][^\)\]]*[\)\]]/g, ' ')
+      .replace(/^\s*\d{1,3}\s*[-.)_ ]\s*/, '').replace(/_/g, ' ');
+    if (artist) {
+      const a = _searchNorm(artist).trim();
+      const parts = t.split(/\s+[-–—]\s+/).filter(x => _searchNorm(x).trim() !== a);
+      if (parts.length) t = parts[parts.length - 1];
+    }
+    return t.trim();
+  }
+
   /**
    * v3.5.773 — Álbum por nombre ("álbum Plástico de Los Calzones Rotos"). El álbum suele ser una
    * carpeta: se busca en el índice (artista en la ruta suma puntos) y se toman sus audios en orden
@@ -3385,6 +3467,14 @@ const App = (() => {
       // nombre exacto del álbum (sin año/artista alrededor) un poco mejor que solo contenerlo
       const exact = _searchNorm(f.name || '').replace(/[^a-z0-9ñ]+/g, '') === _searchNorm(alb).replace(/[^a-z0-9ñ]+/g, '') ? 0.1 : 0;
       scored.push({ f, sc: base + artHit * 0.8 + exact });
+    }
+    // v3.5.775: nada por texto (título en inglés dictado en español) → por SONIDO entre las carpetas del artista
+    if (!scored.length && artist) {
+      try {
+        const r = await _filterSearchToRoot(await Drive.searchFiles(artist));
+        const hit = _phonBest(alb, (r.folders || []).map(f => ({ item: f, titles: [_phonTitleOf(f.name, artist), f.name] })), 0.78);
+        if (hit) scored.push({ f: hit.item, sc: hit.sim });
+      } catch (_) {}
     }
     scored.sort((a, b) => b.sc - a.sc);
     for (const { f } of scored.slice(0, 6)) {
@@ -3818,6 +3908,7 @@ const App = (() => {
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify({
             query:   query.trim(),
+            ...(opts.viaVoice ? { voice: true, alts: (opts.alts || []).slice(0, 4).map(a => String(a).slice(0, 200)) } : {}),
             history: _aiHistory
               .filter(h => Date.now() - h.t < _AI_HISTORY_TTL_MS)
               .slice(-_AI_HISTORY_MAX)
@@ -3999,6 +4090,57 @@ const App = (() => {
         } catch (_) {}
       }
 
+      // v3.5.775 — el título no aparece por TEXTO (p. ej. "blac jol" dictado por voz para "Black Hole"):
+      // se compara POR SONIDO contra los títulos del artista en la biblioteca (o contra toda la
+      // biblioteca si no se dijo artista, con un umbral más exigente).
+      let _phonSong = null, _phonTitle = '';
+      if (track && typeof track === 'string' && track.trim() && !useSoundrop
+          && !songs.some(s => _fuzzyScore(track, s.name || s.displayName || '') >= 0.6)) {
+        try {
+          const tq = track.trim();
+          const artist = String((terms || [])[0] || '').trim();
+          const ctxP = await _getSearchCtx();
+          const AUD = /\.(mp3|m4a|flac|wav|ogg|opus|aac|wma)$/i;
+          const mk = (f, art) => ({ item: f, titles: [_phonTitleOf(f.name || f.displayName, art), ctxP.byId.get(f.id)?.displayName || ''] });
+          let cands = [], minSim = 0.78;
+          if (artist) {
+            const pool = intent === 'artist_only' ? songs.slice() : await _aiSearchDriveTerms([artist]);
+            cands = pool.filter(f => f && !f.isFolder).map(f => mk(f, artist));
+            // + canciones etiquetadas con ese artista aunque no esté en el nombre ni en la carpeta
+            const aw = _searchNorm(artist).split(/\s+/).filter(w => w.length >= 3);
+            const have2 = new Set(pool.map(f => f.id));
+            for (const mm of ctxP.byId.values()) {
+              if (!mm?.id || have2.has(mm.id) || !mm.artist) continue;
+              const ar = _searchNorm(`${mm.albumArtist || ''} ${mm.artist || ''}`);
+              if (!aw.length || !aw.every(w => ar.includes(w))) continue;
+              const nm = mm.name || mm.displayName || '';
+              if (!(AUD.test(nm) || /^audio\//.test(mm.mimeType || ''))) continue;
+              cands.push({ titles: [_phonTitleOf(nm, artist), mm.displayName || ''], item: {
+                id: mm.id, name: nm, displayName: mm.displayName || nm, mimeType: mm.mimeType || 'audio/mpeg',
+                parents: mm.folderId ? [mm.folderId] : [], thumbnailUrl: mm.thumbnailUrl || null, isFolder: false,
+                isAudio: true, isPlayable: true, size: mm.size || 0, durationMs: (mm.durationSec || 0) * 1000, appProperties: null } });
+            }
+          } else if (_phonKey(tq).length >= 5) {
+            minSim = 0.9;
+            for (const mm of ctxP.byId.values()) {
+              const nm = mm?.name || mm?.displayName || '';
+              if (!mm?.id || !(AUD.test(nm) || /^audio\//.test(mm.mimeType || ''))) continue;
+              cands.push({ titles: [_phonTitleOf(nm, mm.artist || ''), mm.displayName || ''], item: {
+                id: mm.id, name: nm, displayName: mm.displayName || nm, mimeType: mm.mimeType || 'audio/mpeg',
+                parents: mm.folderId ? [mm.folderId] : [], thumbnailUrl: mm.thumbnailUrl || null, isFolder: false,
+                isAudio: true, isPlayable: true, size: mm.size || 0, durationMs: (mm.durationSec || 0) * 1000, appProperties: null } });
+            }
+          }
+          const hit = _phonBest(tq, cands, minSim);
+          if (hit) {
+            _phonSong = songs.find(s => s.id === hit.item.id) || hit.item;
+            _phonTitle = hit.title;
+            if (!songs.includes(_phonSong)) songs.push(_phonSong);
+            _fromTrackIds.add(_phonSong.id);
+          }
+        } catch (e) { console.warn('[AI] phonetic match', e); }
+      }
+
       // v3.5.701 — segunda revisión: que las canciones sean del artista pedido (no de otro con
       // nombre parecido). Solo para "artist_only" con artista claro.
       let _verifyDropped = 0, _verifyArtist = '';
@@ -4048,6 +4190,7 @@ const App = (() => {
           if (sc > bestScore) { bestScore = sc; pinnedSong = s; }
         }
         if (bestScore < 0.45) pinnedSong = null; // ningún match suficientemente bueno
+        if (_phonSong && songs.includes(_phonSong) && bestScore < 0.6) pinnedSong = _phonSong; // v3.5.775: acierto por sonido
       }
       const restSongs = pinnedSong ? songs.filter(s => s !== pinnedSong) : songs;
 
@@ -4091,7 +4234,7 @@ const App = (() => {
       }
 
       if (inputEl) inputEl.value = '';
-      setStatus(`✦ ${_albumLabel ? _aiL('Álbum', 'Album') + ' "' + _albumLabel + '"' : explanation} · ${songs.length} ${_aiL('canciones', 'songs')}${_verifyDropped ? _aiL(` (descarté ${_verifyDropped} de otros artistas)`, ` (skipped ${_verifyDropped} by other artists)`) : ''}`, 'found');
+      setStatus(`✦ ${_albumLabel ? _aiL('Álbum', 'Album') + ' "' + _albumLabel + '"' : explanation}${(_phonSong && pinnedSong === _phonSong && _phonTitle) ? _aiL(` (entendí "${_phonTitle}")`, ` (I understood "${_phonTitle}")`) : ''} · ${songs.length} ${_aiL('canciones', 'songs')}${_verifyDropped ? _aiL(` (descarté ${_verifyDropped} de otros artistas)`, ` (skipped ${_verifyDropped} by other artists)`) : ''}`, 'found');
       _aiBotForce('happy', 2600);
       const _chips3 = _aiShowChips('music', query.trim(), explanation);
       setTimeout(() => document.getElementById('ai-search-panel')?.classList.remove('open'), _chips3 ? 12000 : 2000);
@@ -19297,7 +19440,22 @@ const App = (() => {
       container.appendChild(band);
 
       band.querySelector('input').addEventListener('input', (e) => {
-        const gain = parseInt(e.target.value, 10);
+        _eqSetBandUI(i, parseInt(e.target.value, 10));
+      });
+      // v3.5.774: con Precisión activo (móvil) la barra no se arrastra: tocarla abre la ventana de 5 bandas
+      band.addEventListener('click', () => { if (_eqPrecActive()) _eqPrecOpen(i); });
+    });
+
+    // Sync disabled state with current toggle position
+    const eqOn = document.getElementById('eq-toggle')?.classList.contains('on');
+    container.classList.toggle('eq-off', !eqOn);
+    document.getElementById('screen-eq')?.classList.toggle('eq-controls-off', !eqOn);
+    _eqPrecSync();
+  }
+
+  /** Cambia la ganancia de una banda desde la UI (barra del EQ o ventana de Precisión). */
+  function _eqSetBandUI(i, gain) {
+        gain = Math.max(-12, Math.min(12, Math.round(gain)));
         if (_eqGroupBars) {
           // Welded mode: apply the same delta to every band simultaneously
           const prevGains = Player.getEQGains();
@@ -19314,19 +19472,202 @@ const App = (() => {
           });
         } else {
           Player.setEQBand(i, gain);
+          const sl = document.getElementById(`eq-slider-${i}`);
+          if (sl && +sl.value !== gain) sl.value = gain;
           document.getElementById(`eq-val-${i}`).textContent = gain > 0 ? `+${gain}` : `${gain}`;
         }
         _currentPreset = null;
         document.querySelectorAll('.eq-preset-chip').forEach(c => c.classList.remove('active'));
         _updateEQPresetLabel();
         _saveSettings();
-      });
-    });
+  }
 
-    // Sync disabled state with current toggle position
-    const eqOn = document.getElementById('eq-toggle')?.classList.contains('on');
-    container.classList.toggle('eq-off', !eqOn);
-    document.getElementById('screen-eq')?.classList.toggle('eq-controls-off', !eqOn);
+  // ── v3.5.774: EQ › Precisión (solo móvil) ─────────────────────────────────────
+  // Toggle por dispositivo. Activo: tocar una barra del EQ abre una hoja con 5 barras grandes
+  // (la tocada al centro). Las barras se mueven por ARRASTRE RELATIVO (≈15 px por dB): tocar no
+  // salta el valor, solo arrastrar lo cambia. Tocar una vecina sin arrastrar la pasa al centro.
+  const _EQP_KEY = 'savart_eq_precision';
+  let _eqPrecSel = -1;
+  const _eqPrecMobile = () => !window.matchMedia('(min-width: 768px)').matches;
+  function _eqPrecOn() { try { return localStorage.getItem(_EQP_KEY) === '1'; } catch (_) { return false; } }
+  function _eqPrecActive() { return _eqPrecOn() && _eqPrecMobile(); }
+  function _eqPrecSync() {
+    document.getElementById('eq-prec-toggle')?.classList.toggle('on', _eqPrecOn());
+    document.getElementById('eq-sliders')?.classList.toggle('eq-prec', _eqPrecActive());
+  }
+  function _eqPrecInit() {
+    const t = document.getElementById('eq-prec-toggle');
+    if (!t || t._wired) return;
+    t._wired = true;
+    t.addEventListener('click', () => {
+      const on = !_eqPrecOn();
+      try { localStorage.setItem(_EQP_KEY, on ? '1' : '0'); } catch (_) {}
+      _eqPrecSync();
+    });
+    window.matchMedia('(min-width: 768px)').addEventListener?.('change', () => { _eqPrecSync(); if (!_eqPrecMobile()) _eqPrecClose(); });
+    // Si se cierra el EQ, se cierra también la ventana de Precisión
+    const ov = document.getElementById('overlay-eq');
+    if (ov) new MutationObserver(() => { if (!ov.classList.contains('visible')) _eqPrecClose(); }).observe(ov, { attributes: true, attributeFilter: ['class'] });
+    _eqPrecSync();
+  }
+  const _eqFmtG = g => (g > 0 ? '+' : g < 0 ? '−' : '') + Math.abs(g);
+  const _eqFmtF = (f, long) => f >= 1000 ? (f / 1000) + (long ? ' kHz' : 'k') : f + (long ? ' Hz' : '');
+  function _eqPrecClose() {
+    const el = document.getElementById('eq-prec-overlay');
+    if (!el) return;
+    _eqPrecSel = -1;
+    el.classList.remove('open');
+    setTimeout(() => { if (_eqPrecSel < 0) el.remove(); }, 220);
+  }
+  function _eqPrecOpen(i) {
+    _eqPrecSel = i;
+    let el = document.getElementById('eq-prec-overlay');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'eq-prec-overlay';
+      el.innerHTML = `
+        <div class="eqp-backdrop"></div>
+        <div class="eqp-card" role="dialog" aria-modal="true">
+          <div class="eqp-grab"></div>
+          <div class="eqp-top">
+            <button type="button" class="eqp-nav" data-d="-1" aria-label="‹">‹</button>
+            <div class="eqp-head"><div class="eqp-title">${UI.t('eq_precision') || 'Precisión'}</div><div class="eqp-sel"></div></div>
+            <button type="button" class="eqp-nav" data-d="1" aria-label="›">›</button>
+          </div>
+          <div class="eqp-cols"></div>
+          <div class="eqp-mapwrap"><span>${_eqFmtF(CONFIG.EQ_BANDS[0])}</span><div class="eqp-map"></div><span>${_eqFmtF(CONFIG.EQ_BANDS[CONFIG.EQ_BANDS.length - 1])}</span></div>
+          <div class="eqp-btns">
+            <button type="button" class="eqp-step" data-s="-1">−</button>
+            <button type="button" class="eqp-zero">0 dB</button>
+            <button type="button" class="eqp-step" data-s="1">+</button>
+          </div>
+          <button type="button" class="eqp-ok">${UI.t('eq_prec_done') || 'Listo'}</button>
+        </div>`;
+      document.body.appendChild(el);
+      el.querySelector('.eqp-backdrop').addEventListener('click', _eqPrecClose);
+      el.querySelector('.eqp-ok').addEventListener('click', _eqPrecClose);
+      el.querySelectorAll('.eqp-nav').forEach(b => b.addEventListener('click', () => {
+        const n = CONFIG.EQ_BANDS.length;
+        _eqPrecSel = Math.max(0, Math.min(n - 1, _eqPrecSel + +b.dataset.d));
+        _eqPrecRender();
+      }));
+      el.querySelectorAll('.eqp-step').forEach(b => b.addEventListener('click', () => {
+        const g = Player.getEQGains()[_eqPrecSel] || 0;
+        _eqSetBandUI(_eqPrecSel, g + +b.dataset.s); _eqPrecRender();
+      }));
+      el.querySelector('.eqp-zero').addEventListener('click', () => { _eqSetBandUI(_eqPrecSel, 0); _eqPrecRender(); });
+      _eqPrecWireCols(el.querySelector('.eqp-cols'));
+      _eqPrecWireMap(el.querySelector('.eqp-map'));
+      requestAnimationFrame(() => el.classList.add('open'));
+    } else el.classList.add('open');
+    _eqPrecRender();
+  }
+  function _eqPrecRender() {
+    const el = document.getElementById('eq-prec-overlay');
+    if (!el || _eqPrecSel < 0) return;
+    const B = CONFIG.EQ_BANDS, G = Player.getEQGains(), n = B.length, sel = _eqPrecSel;
+    el.querySelector('.eqp-sel').innerHTML = `${_eqFmtF(B[sel], true)}<em>${_eqFmtG(G[sel] || 0)} dB</em>`;
+    el.querySelectorAll('.eqp-nav').forEach(b => { b.disabled = (+b.dataset.d < 0 ? sel <= 0 : sel >= n - 1); });
+    const cols = el.querySelector('.eqp-cols');
+    // Se reconstruye solo si cambió la ventana; si no, se actualizan posiciones (arrastre fluido)
+    if (cols.dataset.sel !== String(sel)) {
+      cols.dataset.sel = String(sel);
+      const ticks = [-9, -6, -3, 3, 6, 9].map(d => `<div class="eqp-tick" style="top:${(12 - d) / 24 * 100}%"></div>`).join('');
+      let h = '<div class="eqp-scale"><span>+12</span><span>+6</span><span>0</span><span>−6</span><span>−12</span></div>';
+      for (let k = sel - 2; k <= sel + 2; k++) {
+        if (k < 0 || k >= n) { h += '<div class="eqp-col eqp-ghost"><div class="v"></div><div class="eqp-tr"></div><div class="f"></div></div>'; continue; }
+        h += `<div class="eqp-col${k === sel ? ' sel' : ''}" data-k="${k}"><div class="v"></div><div class="eqp-tr"><div class="eqp-fill"></div>${ticks}<div class="eqp-zero-l"></div><div class="eqp-th"></div></div><div class="f">${_eqFmtF(B[k])}</div></div>`;
+      }
+      cols.innerHTML = h;
+    }
+    cols.querySelectorAll('.eqp-col[data-k]').forEach(col => {
+      const g = G[+col.dataset.k] || 0, pct = (g + 12) / 24, top = (1 - pct) * 100;
+      col.querySelector('.v').textContent = _eqFmtG(g);
+      const fill = col.querySelector('.eqp-fill');
+      if (g >= 0) { fill.style.top = top + '%'; fill.style.bottom = '50%'; }
+      else { fill.style.top = '50%'; fill.style.bottom = (pct * 100) + '%'; }
+      col.querySelector('.eqp-th').style.top = top + '%';
+    });
+    _eqPrecRenderMap();
+  }
+  /**
+   * Gestos sobre las 5 barras (se cablea una vez, en el contenedor):
+   *  - arrastre VERTICAL sobre una barra → cambia su ganancia (relativo, ≈15 px por dB);
+   *  - arrastre HORIZONTAL → corre la ventana de bandas (izquierda = siguientes);
+   *  - toque o ajuste sobre una vecina → al soltar pasa al centro.
+   */
+  function _eqPrecWireCols(cols) {
+    let st = null;
+    cols.addEventListener('pointerdown', e => {
+      if (st) return;
+      e.preventDefault();
+      const col = e.target.closest('.eqp-col[data-k]');
+      const onTrack = !!e.target.closest('.eqp-tr');
+      const k = col && onTrack ? +col.dataset.k : -1;
+      st = { id: e.pointerId, x0: e.clientX, y0: e.clientY, k, mode: null, sel0: _eqPrecSel, g0: k >= 0 ? (Player.getEQGains()[k] || 0) : 0, tr: col?.querySelector('.eqp-tr') };
+      try { cols.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    cols.addEventListener('pointermove', e => {
+      if (!st || st.id !== e.pointerId) return;
+      const dx = e.clientX - st.x0, dy = st.y0 - e.clientY;
+      if (!st.mode) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) st.mode = 'swipe';
+        else if (st.k >= 0 && Math.abs(dy) > 6) { st.mode = 'gain'; st.tr?.classList.add('drag'); }
+        else return;
+      }
+      if (st.mode === 'swipe') {
+        const step = Math.max(40, cols.clientWidth / 5);
+        const n = CONFIG.EQ_BANDS.length;
+        const ns = Math.max(0, Math.min(n - 1, st.sel0 - Math.round(dx / step)));
+        if (ns !== _eqPrecSel) { _eqPrecSel = ns; _eqPrecRender(); try { navigator.vibrate?.(3); } catch (_) {} }
+        return;
+      }
+      const pxPerDb = (st.tr?.clientHeight || 360) / 24;
+      const g = Math.max(-12, Math.min(12, st.g0 + Math.round(dy / pxPerDb)));
+      if (g !== (Player.getEQGains()[st.k] || 0)) {
+        _eqSetBandUI(st.k, g); _eqPrecRender();
+        try { navigator.vibrate?.(4); } catch (_) {}
+      }
+    });
+    const end = e => {
+      if (!st || st.id !== e.pointerId) return;
+      const s0 = st; st = null;
+      s0.tr?.classList.remove('drag');
+      if (s0.mode !== 'swipe' && s0.k >= 0 && s0.k !== _eqPrecSel) { _eqPrecSel = s0.k; _eqPrecRender(); }
+    };
+    cols.addEventListener('pointerup', end);
+    cols.addEventListener('pointercancel', end);
+  }
+
+  /** Mapa del EQ completo (12 barras) bajo la ventana: marca las 5 visibles y la elegida; tocar o arrastrar salta ahí. */
+  function _eqPrecRenderMap() {
+    const el = document.getElementById('eq-prec-overlay');
+    const map = el?.querySelector('.eqp-map');
+    if (!map) return;
+    const B = CONFIG.EQ_BANDS, G = Player.getEQGains(), n = B.length, sel = _eqPrecSel;
+    // Curva del EQ (SVG, escala automática para que la forma se lea aunque las ganancias sean chicas)
+    const W = 120, H = 40, sc = Math.max(6, ...G.map(g => Math.abs(g || 0)));
+    const xs = B.map((_, k) => (k + 0.5) / n * W), ys = B.map((_, k) => H / 2 - (G[k] || 0) / sc * (H / 2 - 4));
+    let d = `M ${xs[0]} ${ys[0]}`;
+    for (let k = 1; k < n; k++) { const cx = (xs[k - 1] + xs[k]) / 2; d += ` C ${cx} ${ys[k - 1]}, ${cx} ${ys[k]}, ${xs[k]} ${ys[k]}`; }
+    const area = `${d} L ${xs[n - 1]} ${H / 2} L ${xs[0]} ${H / 2} Z`;
+    const lo = Math.max(0, sel - 2), hi = Math.min(n - 1, sel + 2);
+    const dots = B.map((_, k) => `<b class="${k === sel ? 'sel' : (k >= lo && k <= hi ? 'in' : '')}" style="left:${xs[k] / W * 100}%;top:${ys[k] / H * 100}%"></b>`).join('');
+    map.innerHTML = `<div class="eqp-win" style="left:${lo / n * 100}%;width:${(hi - lo + 1) / n * 100}%"></div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="z"/><path d="${area}" class="a"/><path d="${d}" class="l"/></svg>
+      <div class="dots">${dots}</div>`;
+  }
+  function _eqPrecWireMap(map) {
+    let id = null;
+    const pick = e => {
+      const r = map.getBoundingClientRect(), n = CONFIG.EQ_BANDS.length;
+      const k = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n)));
+      if (k !== _eqPrecSel) { _eqPrecSel = k; _eqPrecRender(); }
+    };
+    map.addEventListener('pointerdown', e => { e.preventDefault(); id = e.pointerId; try { map.setPointerCapture(id); } catch (_) {} pick(e); });
+    map.addEventListener('pointermove', e => { if (id === e.pointerId) pick(e); });
+    const end = e => { if (id === e.pointerId) id = null; };
+    map.addEventListener('pointerup', end); map.addEventListener('pointercancel', end);
   }
 
   /**

@@ -9585,6 +9585,80 @@ html[data-skin="aura"] .tempo-reset-btn { background: rgba(255,255,255,0.08); bo
 }
 .login-logo--brand svg { width: 62px; height: 41px; flex-shrink: 0; }
 
+/* ── v3.5.774: EQ › Precisión (solo móvil) ───────────────────────────── */
+.eq-norm-group--mid { align-items: center; }
+@media (min-width: 768px) { #eq-prec-group { display: none; } }
+/* Con Precisión activo, las barras no se arrastran: el toque va a la banda (abre la ventana) */
+.eq-sliders.eq-prec .eq-band { cursor: pointer; }
+.eq-sliders.eq-prec .eq-band-slider { pointer-events: none; }
+#eq-prec-overlay { position: fixed; inset: 0; z-index: 10000; /* encima del bot flotante (9999) */ display: flex; align-items: flex-end; justify-content: center; }
+#eq-prec-overlay .eqp-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.55); opacity: 0; transition: opacity .2s ease; }
+#eq-prec-overlay .eqp-card {
+  position: relative; width: 100%; max-width: 520px; box-sizing: border-box;
+  background: var(--bg-elevated, #1c1c22); color: var(--text-primary, #fff);
+  border-radius: 22px 22px 0 0; border-top: 1px solid rgba(255,255,255,0.12);
+  padding: 12px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10px 40px rgba(0,0,0,0.5);
+  transform: translateY(100%); transition: transform .22s cubic-bezier(.2,.8,.2,1);
+  max-height: 100dvh; overflow-y: auto;
+}
+#eq-prec-overlay.open .eqp-backdrop { opacity: 1; }
+#eq-prec-overlay.open .eqp-card { transform: none; }
+.eqp-grab { width: 38px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.25); margin: 0 auto 10px; }
+.eqp-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.eqp-head { text-align: center; min-width: 0; }
+.eqp-title { font-size: 12px; opacity: .6; text-transform: uppercase; letter-spacing: .8px; }
+.eqp-sel { font-size: 22px; font-weight: 700; white-space: nowrap; }
+.eqp-sel em { font-style: normal; color: var(--accent); font-weight: 300; margin-left: 8px; font-variant-numeric: tabular-nums; }
+.eqp-nav { width: 42px; height: 42px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: inherit; font-size: 20px; line-height: 1; }
+.eqp-nav:disabled { opacity: .25; }
+.eqp-dots { display: flex; justify-content: center; gap: 5px; margin: 10px 0 4px; }
+.eqp-dots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,0.2); transition: width .15s; }
+.eqp-dots i.win { background: rgba(255,255,255,0.55); }
+.eqp-dots i.on { background: var(--accent); width: 14px; border-radius: 3px; }
+.eqp-cols { position: relative; display: flex; justify-content: space-between; margin: 10px 0 12px; padding-left: 14px; touch-action: none; }
+.eqp-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+.eqp-col .v { font-size: 15px; height: 22px; opacity: .75; font-variant-numeric: tabular-nums; }
+.eqp-col .f { font-size: 12px; opacity: .6; }
+.eqp-col.sel .v { font-size: 20px; font-weight: 600; color: var(--accent); opacity: 1; }
+.eqp-col.sel .f { font-size: 13px; font-weight: 700; opacity: 1; }
+.eqp-ghost { visibility: hidden; }
+.eqp-tr {
+  position: relative; width: 44px; height: min(340px, calc(100dvh - 470px)); min-height: 200px;
+  border-radius: 22px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.08);
+  overflow: hidden; touch-action: none; cursor: grab;
+}
+.eqp-col.sel .eqp-tr { width: 56px; border-radius: 28px; background: rgba(255,255,255,0.11);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.eqp-fill { position: absolute; left: 0; right: 0; background: var(--accent); opacity: .45; }
+.eqp-col.sel .eqp-fill { opacity: .85; }
+.eqp-zero-l { position: absolute; left: 6px; right: 6px; top: 50%; height: 2px; background: rgba(255,255,255,0.3); }
+.eqp-tick { position: absolute; left: 14px; right: 14px; height: 1px; background: rgba(255,255,255,0.13); }
+.eqp-th { position: absolute; left: 50%; width: 36px; height: 18px; border-radius: 9px; background: rgba(255,255,255,0.8); transform: translate(-50%,-50%); box-shadow: 0 2px 8px rgba(0,0,0,0.45); }
+.eqp-col.sel .eqp-th { width: 46px; height: 22px; border-radius: 11px; background: #fff; }
+.eqp-tr.drag .eqp-th { transform: translate(-50%,-50%) scale(1.08); }
+.eqp-scale { position: absolute; left: 0; top: 30px; bottom: 28px; display: flex; flex-direction: column; justify-content: space-between; font-size: 9px; opacity: .4; pointer-events: none; }
+.eqp-btns { display: flex; gap: 10px; }
+.eqp-step { flex: 0 0 64px; height: 50px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: inherit; font-size: 26px; }
+.eqp-zero { flex: 1; height: 50px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.14); background: transparent; color: inherit; font-size: 14px; }
+.eqp-ok { width: 100%; margin-top: 10px; height: 48px; border-radius: 16px; border: 0; background: var(--accent); color: #fff; font-size: 15px; font-weight: 600; }
+/* Mapa del EQ completo bajo las 5 barras */
+.eqp-mapwrap { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 10px; opacity: .9; }
+.eqp-mapwrap > span { opacity: .5; flex-shrink: 0; min-width: 18px; text-align: center; }
+.eqp-map { position: relative; flex: 1; height: 54px; display: flex; touch-action: none; cursor: pointer;
+  border-radius: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); }
+.eqp-win { position: absolute; top: -1px; bottom: -1px; border-radius: 12px; border: 1.5px solid color-mix(in srgb, var(--accent) 75%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
+.eqp-map svg { position: absolute; inset: 4px 0; width: 100%; height: calc(100% - 8px); overflow: visible; pointer-events: none; }
+.eqp-map svg .z { stroke: rgba(255,255,255,0.22); stroke-width: .5; vector-effect: non-scaling-stroke; }
+.eqp-map svg .a { fill: color-mix(in srgb, var(--accent) 22%, transparent); }
+.eqp-map svg .l { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.eqp-map .dots { position: absolute; inset: 4px 0; pointer-events: none; }
+.eqp-map .dots b { position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: rgba(255,255,255,0.4); }
+.eqp-map .dots b.in { background: rgba(255,255,255,0.85); }
+.eqp-map .dots b.sel { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: #fff; box-shadow: 0 0 0 2px var(--accent); }
+
 /* ═══════════════════════════════════════════════════════════════
    TEMA AURA (v3.5.744) — vidrio líquido sobre una foto de fondo.
    Se activa con data-skin="aura" en <html>. Las variables --au-*
@@ -9875,4 +9949,13 @@ html[data-skin="aura"] .lib-detail-entity .entity-bg-blur { opacity: 0.42; }
   html[data-skin="aura"] #screen-browse :is(.item-list, #search-results) { padding-left: 6px; padding-right: 6px; }
   /* v3.5.772: y 12 px de separación arriba (antes 4 px), igual que a los lados */
   html[data-skin="aura"] #screen-browse .item-list:not(#search-results) { padding-top: 12px; }
+}
+
+/* v3.5.774: ventana de Precisión del EQ = vidrio denso como las demás hojas */
+html[data-skin="aura"] #eq-prec-overlay .eqp-card {
+  background: var(--au-glass-hi);
+  -webkit-backdrop-filter: var(--au-blur-up);
+  backdrop-filter: var(--au-blur-up);
+  border-top-color: var(--au-line);
+  box-shadow: var(--au-edge), 0 -14px 50px -10px rgba(0,0,0,0.6);
 }

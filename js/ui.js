@@ -304,6 +304,8 @@ const UI = (() => {
       eq_preset_classical: 'Clásica',
       normalizer:      'Normalizador',
       live_gain:       'Ganancia dinámica',
+      eq_precision:    'Precisión',
+      eq_prec_done:    'Listo',
       // ── Player badges ─────────────────────────────────────
       badge_speed:     'vel.',
       badge_norm:      'gan.',
@@ -873,6 +875,8 @@ const UI = (() => {
       eq_preset_classical: 'Classical',
       normalizer:      'Normalizer',
       live_gain:       'Live Gain',
+      eq_precision:    'Precision',
+      eq_prec_done:    'Done',
       // ── Player badges ─────────────────────────────────────
       badge_speed:     'speed',
       badge_norm:      'gain',
