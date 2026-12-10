@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.775'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.776'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -442,6 +442,49 @@ const App = (() => {
    * stack in order of visual "depth" (most-modal first).
    */
   function _handleBack() {
+    // v3.5.776 — ventanas flotantes primero (antes el atrás del sistema cerraba el reproductor
+    // con el EQ / Velocidad / Temporizador todavía abiertos encima).
+    // 00a. EQ › Precisión (encima del EQ)
+    if (document.getElementById('eq-prec-overlay')) { _eqPrecClose(); return; }
+
+    // 00b. Modales propios creados al vuelo (guardar preset, color del bot, aviso del ZIP…): el más reciente
+    {
+      const dyn = [...document.querySelectorAll('body > .ds-modal')]
+        .filter(m => !m.id && m.style.display !== 'none' && m.isConnected);
+      const top = dyn[dyn.length - 1];
+      const bd = top?.querySelector('.ds-modal-backdrop');
+      if (bd) { bd.dispatchEvent(new MouseEvent('click', { bubbles: true })); return; }
+    }
+
+    // 00c. Velocidad / Temporizador / Grabar emisora / EQ
+    for (const [oid, sel] of Object.entries(_EXCL_OVERLAYS)) {
+      const ov = document.getElementById(oid);
+      if (ov?.classList.contains('visible') && !ov.classList.contains('closing')) { _closeWithAnimation(oid, sel); return; }
+    }
+
+    // 00d. Ajustes › Estadísticas de la base / Acerca de
+    for (const [oid, btn] of [['overlay-db-stats', 'btn-db-stats-close'], ['overlay-about', 'btn-about-close']]) {
+      const ov = document.getElementById(oid);
+      if (ov && ov.style.display && ov.style.display !== 'none') { document.getElementById(btn)?.click(); return; }
+    }
+
+    // 00e. Letra abierta (escritorio: ventana; móvil: dentro del reproductor)
+    if (document.getElementById('overlay-lyrics')?.classList.contains('visible')
+        || document.getElementById('player-expanded')?.classList.contains('showing-lyrics')) {
+      _closeLyricsView(); return;
+    }
+
+    // 00f. Panel del asistente IA
+    {
+      const aiPanel = document.getElementById('ai-search-panel');
+      if (aiPanel?.classList.contains('open')) {
+        const mic = document.getElementById('ai-search-mic');
+        if (mic?.classList.contains('listening')) mic.click();   // detiene la escucha
+        aiPanel.classList.remove('open');
+        return;
+      }
+    }
+
     // 0a. SD save modal open? (has its own X button and backdrop)
     const _sdModalEl = document.getElementById('sd-save-modal');
     if (_sdModalEl && _sdModalEl.style.display !== 'none') {
