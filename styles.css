@@ -9638,7 +9638,7 @@ html[data-skin="aura"] .tempo-reset-btn { background: rgba(255,255,255,0.08); bo
 .eqp-btns { display: flex; gap: 10px; }
 .eqp-step { flex: 0 0 64px; height: 50px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: inherit; font-size: 26px; }
 .eqp-zero { flex: 1; height: 50px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.14); background: transparent; color: inherit; font-size: 14px; }
-.eqp-ok { width: 100%; margin-top: 10px; height: 48px; border-radius: 16px; border: 0; background: var(--accent); color: #fff; font-size: 15px; font-weight: 600; }
+.eqp-ok { width: 100%; margin-top: 10px; height: 48px; border-radius: 16px; border: 0; background: var(--accent); color: var(--au-on, #fff); font-size: 15px; font-weight: 600; }   /* v3.5.779: texto legible sobre acentos claros (Aura) */
 /* v3.5.777: EQ completo en BARRAS, arriba (la mano no lo tapa) */
 .eqp-mapwrap { display: flex; align-items: center; gap: 8px; margin: 12px 0 8px; font-size: 10px; }
 .eqp-mapwrap > span { opacity: .5; flex-shrink: 0; min-width: 18px; text-align: center; }
@@ -9966,4 +9966,11 @@ html[data-skin="aura"] #eq-prec-overlay .eqp-card {
   backdrop-filter: var(--au-blur-up);
   border-top-color: var(--au-line);
   box-shadow: var(--au-edge), 0 -14px 50px -10px rgba(0,0,0,0.6);
+}
+
+/* v3.5.780: interruptores encendidos — la perilla usa el color de contraste del acento
+   (con acentos claros de la foto, blanco sobre gris claro casi no se veía) */
+html[data-skin="aura"] .toggle.on::after {
+  background: var(--au-on, #fff);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.35);
 }

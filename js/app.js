@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.778'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.780'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -19597,6 +19597,11 @@ const App = (() => {
     el.classList.remove('open');
     setTimeout(() => { if (_eqPrecSel < 0) el.remove(); }, 220);
   }
+  /** v3.5.779: la ventana siempre muestra 5 bandas reales (en los extremos no se centra la elegida). */
+  function _eqPrecFixWin(w) {
+    const n = CONFIG.EQ_BANDS.length;
+    return n < 5 ? Math.floor(n / 2) : Math.max(2, Math.min(n - 3, w));
+  }
   /** La elegida no puede quedar fuera de la ventana: si la ventana se corre, se ajusta al borde. */
   function _eqPrecClampSel() {
     const n = CONFIG.EQ_BANDS.length;
@@ -19604,7 +19609,7 @@ const App = (() => {
     _eqPrecSel = Math.max(lo, Math.min(hi, _eqPrecSel));
   }
   function _eqPrecOpen(i) {
-    _eqPrecSel = i; _eqPrecWin = i;
+    _eqPrecSel = i; _eqPrecWin = _eqPrecFixWin(i);
     let el = document.getElementById('eq-prec-overlay');
     if (!el) {
       el = document.createElement('div');
@@ -19631,7 +19636,7 @@ const App = (() => {
       el.querySelector('.eqp-ok').addEventListener('click', _eqPrecClose);
       el.querySelectorAll('.eqp-nav').forEach(b => b.addEventListener('click', () => {
         const n = CONFIG.EQ_BANDS.length;
-        _eqPrecWin = Math.max(0, Math.min(n - 1, _eqPrecWin + +b.dataset.d));
+        _eqPrecWin = _eqPrecFixWin(_eqPrecWin + +b.dataset.d);
         _eqPrecClampSel(); _eqPrecRender();
       }));
       el.querySelectorAll('.eqp-step').forEach(b => b.addEventListener('click', () => {
@@ -19650,7 +19655,7 @@ const App = (() => {
     if (!el || _eqPrecSel < 0) return;
     const B = CONFIG.EQ_BANDS, G = Player.getEQGains(), n = B.length, sel = _eqPrecSel, win = _eqPrecWin;
     el.querySelector('.eqp-sel').innerHTML = `${_eqFmtF(B[sel], true)}<em>${_eqFmtG(G[sel] || 0)} dB</em>`;
-    el.querySelectorAll('.eqp-nav').forEach(b => { b.disabled = (+b.dataset.d < 0 ? win <= 0 : win >= n - 1); });
+    el.querySelectorAll('.eqp-nav').forEach(b => { b.disabled = _eqPrecFixWin(win + +b.dataset.d) === win; });
     const cols = el.querySelector('.eqp-cols');
     // Se reconstruye solo si se corrió la ventana; si no, se actualizan posiciones (arrastre fluido)
     if (cols.dataset.win !== String(win)) {
@@ -19703,8 +19708,7 @@ const App = (() => {
       }
       if (st.mode === 'swipe') {
         const step = Math.max(40, cols.clientWidth / 5);
-        const n = CONFIG.EQ_BANDS.length;
-        const nw = Math.max(0, Math.min(n - 1, st.win0 - Math.round(dx / step)));
+        const nw = _eqPrecFixWin(st.win0 - Math.round(dx / step));
         if (nw !== _eqPrecWin) { _eqPrecWin = nw; _eqPrecClampSel(); _eqPrecRender(); try { navigator.vibrate?.(3); } catch (_) {} }
         return;
       }
@@ -19750,7 +19754,8 @@ const App = (() => {
     const pick = e => {
       const r = map.getBoundingClientRect(), n = CONFIG.EQ_BANDS.length;
       const k = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n)));
-      if (k !== _eqPrecWin || k !== _eqPrecSel) { _eqPrecWin = k; _eqPrecSel = k; _eqPrecRender(); }
+      const w = _eqPrecFixWin(k);
+      if (w !== _eqPrecWin || k !== _eqPrecSel) { _eqPrecWin = w; _eqPrecSel = k; _eqPrecRender(); }
     };
     map.addEventListener('pointerdown', e => { e.preventDefault(); id = e.pointerId; try { map.setPointerCapture(id); } catch (_) {} pick(e); });
     map.addEventListener('pointermove', e => { if (id === e.pointerId) pick(e); });
