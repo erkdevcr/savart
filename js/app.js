@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.776'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.777'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -19485,8 +19485,8 @@ const App = (() => {
       band.querySelector('input').addEventListener('input', (e) => {
         _eqSetBandUI(i, parseInt(e.target.value, 10));
       });
-      // v3.5.774: con Precisión activo (móvil) la barra no se arrastra: tocarla abre la ventana de 5 bandas
-      band.addEventListener('click', () => { if (_eqPrecActive()) _eqPrecOpen(i); });
+      // Precisión activo (móvil): arrastrar la barra la mueve normal; un toque abre la ventana de 5 bandas
+      _eqPrecWireBand(band, i);   // v3.5.777: arrastrar mueve; tocar abre la ventana
     });
 
     // Sync disabled state with current toggle position
@@ -19525,12 +19525,15 @@ const App = (() => {
         _saveSettings();
   }
 
-  // ── v3.5.774: EQ › Precisión (solo móvil) ─────────────────────────────────────
-  // Toggle por dispositivo. Activo: tocar una barra del EQ abre una hoja con 5 barras grandes
-  // (la tocada al centro). Las barras se mueven por ARRASTRE RELATIVO (≈15 px por dB): tocar no
-  // salta el valor, solo arrastrar lo cambia. Tocar una vecina sin arrastrar la pasa al centro.
+  // ── v3.5.774 / v3.5.777: EQ › Precisión (solo móvil) ──────────────────────────
+  // Toggle por dispositivo. Activo: las barras del EQ se arrastran normal; un TOQUE (sin arrastrar)
+  // abre una ventana con 5 barras grandes (la tocada al centro). En la ventana: arrastre vertical
+  // = ganancia (relativo, ≈ alto/24 px por dB, tocar no salta el valor); arrastre horizontal =
+  // pasar a otras bandas (solo lo mueve el dedo); tocar una vecina solo la selecciona (no se
+  // desplaza). Arriba, el EQ completo en barras: marca las 5 visibles y la elegida.
   const _EQP_KEY = 'savart_eq_precision';
-  let _eqPrecSel = -1;
+  let _eqPrecSel = -1;   // banda elegida (− / + / 0 dB actúan sobre ella)
+  let _eqPrecWin = -1;   // banda central de la ventana visible (5 barras: win−2 … win+2)
   const _eqPrecMobile = () => !window.matchMedia('(min-width: 768px)').matches;
   function _eqPrecOn() { try { return localStorage.getItem(_EQP_KEY) === '1'; } catch (_) { return false; } }
   function _eqPrecActive() { return _eqPrecOn() && _eqPrecMobile(); }
@@ -19553,6 +19556,38 @@ const App = (() => {
     if (ov) new MutationObserver(() => { if (!ov.classList.contains('visible')) _eqPrecClose(); }).observe(ov, { attributes: true, attributeFilter: ['class'] });
     _eqPrecSync();
   }
+  /**
+   * v3.5.777 — Barra del EQ con Precisión activo: arrastrar la mueve como siempre (posición del
+   * dedo, igual que el control nativo); tocar sin arrastrar abre la ventana de Precisión.
+   */
+  function _eqPrecWireBand(band, i) {
+    let st = null;
+    band.addEventListener('pointerdown', e => {
+      if (!_eqPrecActive() || st) return;
+      e.preventDefault();
+      st = { id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false };
+      try { band.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    band.addEventListener('pointermove', e => {
+      if (!st || st.id !== e.pointerId) return;
+      if (!st.moved && Math.hypot(e.clientX - st.x0, e.clientY - st.y0) < 7) return;
+      st.moved = true;
+      const sl = document.getElementById(`eq-slider-${i}`);
+      const r = sl?.getBoundingClientRect();
+      if (!r || !r.height) return;
+      const frac = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+      const g = Math.round(12 - frac * 24);
+      if (g !== (Player.getEQGains()[i] || 0)) _eqSetBandUI(i, g);
+    });
+    const end = e => {
+      if (!st || st.id !== e.pointerId) return;
+      const tap = !st.moved && e.type === 'pointerup';
+      st = null;
+      if (tap) _eqPrecOpen(i);
+    };
+    band.addEventListener('pointerup', end);
+    band.addEventListener('pointercancel', end);
+  }
   const _eqFmtG = g => (g > 0 ? '+' : g < 0 ? '−' : '') + Math.abs(g);
   const _eqFmtF = (f, long) => f >= 1000 ? (f / 1000) + (long ? ' kHz' : 'k') : f + (long ? ' Hz' : '');
   function _eqPrecClose() {
@@ -19562,8 +19597,14 @@ const App = (() => {
     el.classList.remove('open');
     setTimeout(() => { if (_eqPrecSel < 0) el.remove(); }, 220);
   }
+  /** La elegida no puede quedar fuera de la ventana: si la ventana se corre, se ajusta al borde. */
+  function _eqPrecClampSel() {
+    const n = CONFIG.EQ_BANDS.length;
+    const lo = Math.max(0, _eqPrecWin - 2), hi = Math.min(n - 1, _eqPrecWin + 2);
+    _eqPrecSel = Math.max(lo, Math.min(hi, _eqPrecSel));
+  }
   function _eqPrecOpen(i) {
-    _eqPrecSel = i;
+    _eqPrecSel = i; _eqPrecWin = i;
     let el = document.getElementById('eq-prec-overlay');
     if (!el) {
       el = document.createElement('div');
@@ -19571,14 +19612,13 @@ const App = (() => {
       el.innerHTML = `
         <div class="eqp-backdrop"></div>
         <div class="eqp-card" role="dialog" aria-modal="true">
-          <div class="eqp-grab"></div>
           <div class="eqp-top">
             <button type="button" class="eqp-nav" data-d="-1" aria-label="‹">‹</button>
             <div class="eqp-head"><div class="eqp-title">${UI.t('eq_precision') || 'Precisión'}</div><div class="eqp-sel"></div></div>
             <button type="button" class="eqp-nav" data-d="1" aria-label="›">›</button>
           </div>
-          <div class="eqp-cols"></div>
           <div class="eqp-mapwrap"><span>${_eqFmtF(CONFIG.EQ_BANDS[0])}</span><div class="eqp-map"></div><span>${_eqFmtF(CONFIG.EQ_BANDS[CONFIG.EQ_BANDS.length - 1])}</span></div>
+          <div class="eqp-cols"></div>
           <div class="eqp-btns">
             <button type="button" class="eqp-step" data-s="-1">−</button>
             <button type="button" class="eqp-zero">0 dB</button>
@@ -19591,8 +19631,8 @@ const App = (() => {
       el.querySelector('.eqp-ok').addEventListener('click', _eqPrecClose);
       el.querySelectorAll('.eqp-nav').forEach(b => b.addEventListener('click', () => {
         const n = CONFIG.EQ_BANDS.length;
-        _eqPrecSel = Math.max(0, Math.min(n - 1, _eqPrecSel + +b.dataset.d));
-        _eqPrecRender();
+        _eqPrecWin = Math.max(0, Math.min(n - 1, _eqPrecWin + +b.dataset.d));
+        _eqPrecClampSel(); _eqPrecRender();
       }));
       el.querySelectorAll('.eqp-step').forEach(b => b.addEventListener('click', () => {
         const g = Player.getEQGains()[_eqPrecSel] || 0;
@@ -19608,23 +19648,24 @@ const App = (() => {
   function _eqPrecRender() {
     const el = document.getElementById('eq-prec-overlay');
     if (!el || _eqPrecSel < 0) return;
-    const B = CONFIG.EQ_BANDS, G = Player.getEQGains(), n = B.length, sel = _eqPrecSel;
+    const B = CONFIG.EQ_BANDS, G = Player.getEQGains(), n = B.length, sel = _eqPrecSel, win = _eqPrecWin;
     el.querySelector('.eqp-sel').innerHTML = `${_eqFmtF(B[sel], true)}<em>${_eqFmtG(G[sel] || 0)} dB</em>`;
-    el.querySelectorAll('.eqp-nav').forEach(b => { b.disabled = (+b.dataset.d < 0 ? sel <= 0 : sel >= n - 1); });
+    el.querySelectorAll('.eqp-nav').forEach(b => { b.disabled = (+b.dataset.d < 0 ? win <= 0 : win >= n - 1); });
     const cols = el.querySelector('.eqp-cols');
-    // Se reconstruye solo si cambió la ventana; si no, se actualizan posiciones (arrastre fluido)
-    if (cols.dataset.sel !== String(sel)) {
-      cols.dataset.sel = String(sel);
+    // Se reconstruye solo si se corrió la ventana; si no, se actualizan posiciones (arrastre fluido)
+    if (cols.dataset.win !== String(win)) {
+      cols.dataset.win = String(win);
       const ticks = [-9, -6, -3, 3, 6, 9].map(d => `<div class="eqp-tick" style="top:${(12 - d) / 24 * 100}%"></div>`).join('');
       let h = '<div class="eqp-scale"><span>+12</span><span>+6</span><span>0</span><span>−6</span><span>−12</span></div>';
-      for (let k = sel - 2; k <= sel + 2; k++) {
+      for (let k = win - 2; k <= win + 2; k++) {
         if (k < 0 || k >= n) { h += '<div class="eqp-col eqp-ghost"><div class="v"></div><div class="eqp-tr"></div><div class="f"></div></div>'; continue; }
-        h += `<div class="eqp-col${k === sel ? ' sel' : ''}" data-k="${k}"><div class="v"></div><div class="eqp-tr"><div class="eqp-fill"></div>${ticks}<div class="eqp-zero-l"></div><div class="eqp-th"></div></div><div class="f">${_eqFmtF(B[k])}</div></div>`;
+        h += `<div class="eqp-col" data-k="${k}"><div class="v"></div><div class="eqp-tr"><div class="eqp-fill"></div>${ticks}<div class="eqp-zero-l"></div><div class="eqp-th"></div></div><div class="f">${_eqFmtF(B[k])}</div></div>`;
       }
       cols.innerHTML = h;
     }
     cols.querySelectorAll('.eqp-col[data-k]').forEach(col => {
-      const g = G[+col.dataset.k] || 0, pct = (g + 12) / 24, top = (1 - pct) * 100;
+      const k = +col.dataset.k, g = G[k] || 0, pct = (g + 12) / 24, top = (1 - pct) * 100;
+      col.classList.toggle('sel', k === sel);
       col.querySelector('.v').textContent = _eqFmtG(g);
       const fill = col.querySelector('.eqp-fill');
       if (g >= 0) { fill.style.top = top + '%'; fill.style.bottom = '50%'; }
@@ -19635,9 +19676,9 @@ const App = (() => {
   }
   /**
    * Gestos sobre las 5 barras (se cablea una vez, en el contenedor):
-   *  - arrastre VERTICAL sobre una barra → cambia su ganancia (relativo, ≈15 px por dB);
+   *  - arrastre VERTICAL sobre una barra → cambia su ganancia y la deja elegida;
    *  - arrastre HORIZONTAL → corre la ventana de bandas (izquierda = siguientes);
-   *  - toque o ajuste sobre una vecina → al soltar pasa al centro.
+   *  - toque sobre una barra → la elige, sin desplazar nada.
    */
   function _eqPrecWireCols(cols) {
     let st = null;
@@ -19647,7 +19688,7 @@ const App = (() => {
       const col = e.target.closest('.eqp-col[data-k]');
       const onTrack = !!e.target.closest('.eqp-tr');
       const k = col && onTrack ? +col.dataset.k : -1;
-      st = { id: e.pointerId, x0: e.clientX, y0: e.clientY, k, mode: null, sel0: _eqPrecSel, g0: k >= 0 ? (Player.getEQGains()[k] || 0) : 0, tr: col?.querySelector('.eqp-tr') };
+      st = { id: e.pointerId, x0: e.clientX, y0: e.clientY, k, mode: null, win0: _eqPrecWin, g0: k >= 0 ? (Player.getEQGains()[k] || 0) : 0, tr: col?.querySelector('.eqp-tr') };
       try { cols.setPointerCapture(e.pointerId); } catch (_) {}
     });
     cols.addEventListener('pointermove', e => {
@@ -19655,17 +19696,20 @@ const App = (() => {
       const dx = e.clientX - st.x0, dy = st.y0 - e.clientY;
       if (!st.mode) {
         if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) st.mode = 'swipe';
-        else if (st.k >= 0 && Math.abs(dy) > 6) { st.mode = 'gain'; st.tr?.classList.add('drag'); }
+        else if (st.k >= 0 && Math.abs(dy) > 6) {
+          st.mode = 'gain'; st.tr?.classList.add('drag');
+          if (_eqPrecSel !== st.k) { _eqPrecSel = st.k; _eqPrecRender(); }
+        }
         else return;
       }
       if (st.mode === 'swipe') {
         const step = Math.max(40, cols.clientWidth / 5);
         const n = CONFIG.EQ_BANDS.length;
-        const ns = Math.max(0, Math.min(n - 1, st.sel0 - Math.round(dx / step)));
-        if (ns !== _eqPrecSel) { _eqPrecSel = ns; _eqPrecRender(); try { navigator.vibrate?.(3); } catch (_) {} }
+        const nw = Math.max(0, Math.min(n - 1, st.win0 - Math.round(dx / step)));
+        if (nw !== _eqPrecWin) { _eqPrecWin = nw; _eqPrecClampSel(); _eqPrecRender(); try { navigator.vibrate?.(3); } catch (_) {} }
         return;
       }
-      const pxPerDb = (st.tr?.clientHeight || 360) / 24;
+      const pxPerDb = (st.tr?.clientHeight || 300) / 24;
       const g = Math.max(-12, Math.min(12, st.g0 + Math.round(dy / pxPerDb)));
       if (g !== (Player.getEQGains()[st.k] || 0)) {
         _eqSetBandUI(st.k, g); _eqPrecRender();
@@ -19676,36 +19720,41 @@ const App = (() => {
       if (!st || st.id !== e.pointerId) return;
       const s0 = st; st = null;
       s0.tr?.classList.remove('drag');
-      if (s0.mode !== 'swipe' && s0.k >= 0 && s0.k !== _eqPrecSel) { _eqPrecSel = s0.k; _eqPrecRender(); }
+      if (!s0.mode && s0.k >= 0 && s0.k !== _eqPrecSel) { _eqPrecSel = s0.k; _eqPrecRender(); }   // toque: solo elegir
     };
     cols.addEventListener('pointerup', end);
     cols.addEventListener('pointercancel', end);
   }
 
-  /** Mapa del EQ completo (12 barras) bajo la ventana: marca las 5 visibles y la elegida; tocar o arrastrar salta ahí. */
+  /** EQ completo en barras (arriba): marca las 5 visibles y la elegida; tocar o arrastrar lleva ahí. */
   function _eqPrecRenderMap() {
     const el = document.getElementById('eq-prec-overlay');
     const map = el?.querySelector('.eqp-map');
     if (!map) return;
-    const B = CONFIG.EQ_BANDS, G = Player.getEQGains(), n = B.length, sel = _eqPrecSel;
-    // Curva del EQ (SVG, escala automática para que la forma se lea aunque las ganancias sean chicas)
-    const W = 120, H = 40, sc = Math.max(6, ...G.map(g => Math.abs(g || 0)));
-    const xs = B.map((_, k) => (k + 0.5) / n * W), ys = B.map((_, k) => H / 2 - (G[k] || 0) / sc * (H / 2 - 4));
-    let d = `M ${xs[0]} ${ys[0]}`;
-    for (let k = 1; k < n; k++) { const cx = (xs[k - 1] + xs[k]) / 2; d += ` C ${cx} ${ys[k - 1]}, ${cx} ${ys[k]}, ${xs[k]} ${ys[k]}`; }
-    const area = `${d} L ${xs[n - 1]} ${H / 2} L ${xs[0]} ${H / 2} Z`;
-    const lo = Math.max(0, sel - 2), hi = Math.min(n - 1, sel + 2);
-    const dots = B.map((_, k) => `<b class="${k === sel ? 'sel' : (k >= lo && k <= hi ? 'in' : '')}" style="left:${xs[k] / W * 100}%;top:${ys[k] / H * 100}%"></b>`).join('');
-    map.innerHTML = `<div class="eqp-win" style="left:${lo / n * 100}%;width:${(hi - lo + 1) / n * 100}%"></div>
-      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="z"/><path d="${area}" class="a"/><path d="${d}" class="l"/></svg>
-      <div class="dots">${dots}</div>`;
+    const B = CONFIG.EQ_BANDS, G = Player.getEQGains(), n = B.length, sel = _eqPrecSel, win = _eqPrecWin;
+    if (map.childElementCount !== n + 2) {
+      map.innerHTML = '<div class="eqp-win"></div><div class="eqp-mz"></div>' + B.map((_, k) => `<div class="eqp-mb" data-k="${k}"><i></i></div>`).join('');
+    }
+    // Escala automática (mín. ±6 dB) para que la forma se lea aunque las ganancias sean chicas
+    const sc = Math.max(6, ...G.map(g => Math.abs(g || 0)));
+    const lo = Math.max(0, win - 2), hi = Math.min(n - 1, win + 2);
+    const w = map.querySelector('.eqp-win');
+    w.style.left = (lo / n * 100) + '%'; w.style.width = ((hi - lo + 1) / n * 100) + '%';
+    map.querySelectorAll('.eqp-mb').forEach(mb => {
+      const k = +mb.dataset.k, g = G[k] || 0, bar = mb.firstChild;
+      const h = Math.abs(g) / sc * 46;   // % del alto (deja aire arriba y abajo)
+      bar.style.height = Math.max(h, 2) + '%';
+      bar.style.top = (g >= 0 ? 50 - Math.max(h, 2) / (g === 0 ? 2 : 1) : 50) + '%';
+      mb.classList.toggle('sel', k === sel);
+      mb.classList.toggle('in', k >= lo && k <= hi);
+    });
   }
   function _eqPrecWireMap(map) {
     let id = null;
     const pick = e => {
       const r = map.getBoundingClientRect(), n = CONFIG.EQ_BANDS.length;
       const k = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n)));
-      if (k !== _eqPrecSel) { _eqPrecSel = k; _eqPrecRender(); }
+      if (k !== _eqPrecWin || k !== _eqPrecSel) { _eqPrecWin = k; _eqPrecSel = k; _eqPrecRender(); }
     };
     map.addEventListener('pointerdown', e => { e.preventDefault(); id = e.pointerId; try { map.setPointerCapture(id); } catch (_) {} pick(e); });
     map.addEventListener('pointermove', e => { if (id === e.pointerId) pick(e); });
