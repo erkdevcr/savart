@@ -9974,3 +9974,14 @@ html[data-skin="aura"] .toggle.on::after {
   background: var(--au-on, #fff);
   box-shadow: 0 1px 3px rgba(0,0,0,0.35);
 }
+
+/* v3.5.781: misma superficie de vidrio para EQ, Velocidad, Temporizador, Grabar emisora y Precisión.
+   El EQ quedaba plano (la regla base lo fija con !important) y en móvil Velocidad/Temporizador
+   perdían el borde de luz al centrarse (v3.5.777). */
+html[data-skin="aura"] #overlay-eq #screen-eq { background: var(--au-glass-hi) !important; }
+@media (max-width: 767px) {
+  html[data-skin="aura"] :is(#overlay-speed, #overlay-timer, #overlay-radio-rec) .ctrl-sheet-card {
+    box-shadow: var(--au-edge), 0 24px 60px -20px rgba(0,0,0,0.6);
+  }
+}
+html[data-skin="aura"] #eq-prec-overlay .eqp-card { border: 0; box-shadow: var(--au-edge), 0 24px 60px -20px rgba(0,0,0,0.6); }
