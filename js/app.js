@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.777'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.778'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -19667,9 +19667,8 @@ const App = (() => {
       const k = +col.dataset.k, g = G[k] || 0, pct = (g + 12) / 24, top = (1 - pct) * 100;
       col.classList.toggle('sel', k === sel);
       col.querySelector('.v').textContent = _eqFmtG(g);
-      const fill = col.querySelector('.eqp-fill');
-      if (g >= 0) { fill.style.top = top + '%'; fill.style.bottom = '50%'; }
-      else { fill.style.top = '50%'; fill.style.bottom = (pct * 100) + '%'; }
+      const fill = col.querySelector('.eqp-fill');   // v3.5.778: se llena desde la base (−12), como el EQ
+      fill.style.top = top + '%'; fill.style.bottom = '0';
       col.querySelector('.eqp-th').style.top = top + '%';
     });
     _eqPrecRenderMap();
@@ -19733,18 +19732,15 @@ const App = (() => {
     if (!map) return;
     const B = CONFIG.EQ_BANDS, G = Player.getEQGains(), n = B.length, sel = _eqPrecSel, win = _eqPrecWin;
     if (map.childElementCount !== n + 2) {
-      map.innerHTML = '<div class="eqp-win"></div><div class="eqp-mz"></div>' + B.map((_, k) => `<div class="eqp-mb" data-k="${k}"><i></i></div>`).join('');
+      map.innerHTML = '<div class="eqp-win"></div>' + B.map((_, k) => `<div class="eqp-mb" data-k="${k}"><i></i></div>`).join('');
     }
-    // Escala automática (mín. ±6 dB) para que la forma se lea aunque las ganancias sean chicas
-    const sc = Math.max(6, ...G.map(g => Math.abs(g || 0)));
     const lo = Math.max(0, win - 2), hi = Math.min(n - 1, win + 2);
     const w = map.querySelector('.eqp-win');
     w.style.left = (lo / n * 100) + '%'; w.style.width = ((hi - lo + 1) / n * 100) + '%';
     map.querySelectorAll('.eqp-mb').forEach(mb => {
       const k = +mb.dataset.k, g = G[k] || 0, bar = mb.firstChild;
-      const h = Math.abs(g) / sc * 46;   // % del alto (deja aire arriba y abajo)
-      bar.style.height = Math.max(h, 2) + '%';
-      bar.style.top = (g >= 0 ? 50 - Math.max(h, 2) / (g === 0 ? 2 : 1) : 50) + '%';
+      // v3.5.778: barras desde la base, como el EQ (−12 dB = vacía, +12 dB = llena)
+      bar.style.height = Math.max(4, (g + 12) / 24 * 100) + '%';
       mb.classList.toggle('sel', k === sel);
       mb.classList.toggle('in', k >= lo && k <= hi);
     });

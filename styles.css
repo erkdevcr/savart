@@ -9629,7 +9629,7 @@ html[data-skin="aura"] .tempo-reset-btn { background: rgba(255,255,255,0.08); bo
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 .eqp-fill { position: absolute; left: 0; right: 0; background: var(--accent); opacity: .45; }
 .eqp-col.sel .eqp-fill { opacity: .85; }
-.eqp-zero-l { position: absolute; left: 6px; right: 6px; top: 50%; height: 2px; background: rgba(255,255,255,0.3); }
+.eqp-zero-l { position: absolute; left: 10px; right: 10px; top: 50%; height: 1px; background: rgba(255,255,255,0.22); }   /* marca del 0 dB */
 .eqp-tick { position: absolute; left: 14px; right: 14px; height: 1px; background: rgba(255,255,255,0.13); }
 .eqp-th { position: absolute; left: 50%; width: 36px; height: 18px; border-radius: 9px; background: rgba(255,255,255,0.8); transform: translate(-50%,-50%); box-shadow: 0 2px 8px rgba(0,0,0,0.45); }
 .eqp-col.sel .eqp-th { width: 46px; height: 22px; border-radius: 11px; background: #fff; }
@@ -9644,11 +9644,10 @@ html[data-skin="aura"] .tempo-reset-btn { background: rgba(255,255,255,0.08); bo
 .eqp-mapwrap > span { opacity: .5; flex-shrink: 0; min-width: 18px; text-align: center; }
 .eqp-map { position: relative; flex: 1; height: 72px; display: flex; touch-action: none; cursor: pointer;
   border-radius: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); }
-.eqp-mz { position: absolute; left: 6px; right: 6px; top: 50%; height: 1px; background: rgba(255,255,255,0.22); pointer-events: none; }
 .eqp-win { position: absolute; top: -1px; bottom: -1px; border-radius: 12px; border: 1.5px solid color-mix(in srgb, var(--accent) 75%, transparent);
   background: color-mix(in srgb, var(--accent) 12%, transparent); transition: left .15s ease, width .15s ease; pointer-events: none; }
-.eqp-mb { position: relative; flex: 1; pointer-events: none; }
-.eqp-mb i { position: absolute; left: 50%; width: 8px; margin-left: -4px; border-radius: 3px; background: rgba(255,255,255,0.32); transition: height .12s, top .12s; }
+.eqp-mb { position: relative; flex: 1; pointer-events: none; margin: 6px 0; }
+.eqp-mb i { position: absolute; left: 50%; bottom: 0; width: 8px; margin-left: -4px; border-radius: 3px; background: rgba(255,255,255,0.32); transition: height .12s; }
 .eqp-mb.in i { background: rgba(255,255,255,0.75); }
 .eqp-mb.sel i { background: var(--accent); width: 10px; margin-left: -5px; }
 
