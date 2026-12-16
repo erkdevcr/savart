@@ -1,4 +1,4 @@
-window.SAVART_JS_VERSION = '3.5.781'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
+window.SAVART_JS_VERSION = '3.5.782'; // debe coincidir con window.SAVART_VERSION de index.html (autocorrección de caché, ver index.html)
 /* ============================================================
    Savart — App entry point
    Wires Auth, Drive, DB, Player, and UI together.
@@ -19909,7 +19909,11 @@ const App = (() => {
     // Keep the "new" card at end
     list.innerHTML = '';
 
-    _customPresets.forEach(preset => {
+    // v3.5.782: se muestran en orden alfabético (sin acentos ni mayúsculas; "Rock 2" antes que "Rock 10").
+    // Solo cambia la vista: el orden guardado / sincronizado no se toca.
+    const _sorted = _customPresets.slice().sort((a, b) =>
+      String(a.name || '').localeCompare(String(b.name || ''), 'es', { numeric: true, sensitivity: 'base' }));
+    _sorted.forEach(preset => {
       const card = document.createElement('div');
       card.className = 'eq-custom-card';
       card.title = preset.name;
